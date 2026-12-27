@@ -1,0 +1,321 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Get a free hosted Postgres database in seconds: `npx create-db`
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model User {
+  id            String    @id
+  name          String
+  email         String
+  emailVerified Boolean   @default(false)
+  image         String?
+  telegramId          String? @unique
+  telegramUsername    String?
+  telegramPhoneNumber String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  /// Live wallet balance. Authoritative for Nexus Seamless `user_balance`
+  /// and `transaction` site-endpoint responses — update it atomically
+  /// inside the same DB transaction that writes the GameTransaction row.
+  balance       Decimal   @default(0) @db.Decimal(18, 2)
+  /// "user" | "admin" — admins can review/pay Withdrawals.
+  role String?
+	banned Boolean?
+	banReason String?
+	banExpires DateTime? @db.Timestamptz(3)
+
+  sessions      Session[]
+  accounts      Account[]
+
+  deposits            Deposit[]
+  withdrawals         Withdrawal[]          @relation("WithdrawalUser")
+  withdrawalsReviewed Withdrawal[]          @relation("WithdrawalReviewer")
+  gameSessions        GameSession[]
+  gameTransactions    GameTransaction[]
+
+  @@unique([email])
+  @@map("user")
+}
+
+model Session {
+  id        String   @id
+  expiresAt DateTime
+  token     String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  ipAddress String?
+  userAgent String?
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([token])
+  @@index([userId])
+  @@map("session")
+}
+
+model Account {
+  id                    String    @id
+  accountId             String
+  providerId            String
+  userId                String
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  @@index([userId])
+  @@map("account")
+}
+
+model Verification {
+  id         String   @id
+  identifier String
+  value      String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([identifier])
+  @@map("verification")
+}
+
+// =====================================================================
+// Payments — links.et verified receipts (deposits) + admin-paid withdrawals
+// =====================================================================
+
+enum PaymentProvider {
+  TELEBIRR
+  CBE
+  // CBE_BIRR
+  // ZEMEN
+  BOA
+  // AWASH_BANK
+  // DASHEN
+  // HULUBEJE
+  COOPAY
+  KAAFI
+  MPESA
+  // AMHARA_BANK
+  // ABAY_BANK
+  // BERHAN_BANK
+  // OROMIA_BANK
+  // AHADU_BANK
+  // SIINQEE_BANK
+  // ZAMZAM_BANK
+  // OTHER
+}
+
+enum WithdrawalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  PAID
+}
+
+/// One row per successfully-verified links.et receipt. Only ever written
+/// AFTER a successful verify — a failed verification is shown in the UI
+/// and never persisted here. `extractedUrl` + `(provider, reference)` stop
+/// the same receipt being pasted twice and credited twice.
+model Deposit {
+  id           String          @id @default(cuid())
+  userId       String
+  user         User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  amount       Decimal         @db.Decimal(18, 2)
+  provider     PaymentProvider
+
+  // url from user this use to prevent duplicate of use the same payment 
+  referenceaUrl String          @unique
+  
+  /// Full VerifyResponse payload, kept for audits/disputes.
+  receipt      Json
+
+  creditedAt   DateTime        @default(now())
+  createdAt    DateTime        @default(now())
+
+  @@unique([provider, referenceaUrl])
+  @@index([userId])
+  @@map("deposit")
+}
+
+/// User-initiated withdrawal request. Created automatically on request;
+/// an admin reviews and marks it PAID once sent manually (no payout API).
+model Withdrawal {
+  id            String           @id @default(cuid())
+  userId        String
+  user          User             @relation("WithdrawalUser", fields: [userId], references: [id], onDelete: Cascade)
+
+  amount        Decimal          @db.Decimal(18, 2)
+  payoutMethod  PaymentProvider
+  /// Phone number or account number to pay out to.
+  payoutAccount String
+  payoutName    String?
+
+  status        WithdrawalStatus @default(PENDING)
+  reviewedById  String?
+  reviewedBy    User?            @relation("WithdrawalReviewer", fields: [reviewedById], references: [id])
+  reviewNote    String?
+  paidAt        DateTime?
+
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+
+  @@index([userId])
+  @@index([status])
+  @@map("withdrawal")
+}
+
+// =====================================================================
+// Casino / Nexus Seamless integration
+// =====================================================================
+
+enum ProviderType {
+  LIVE
+  SLOT
+  SPORTSBOOK
+  MINI
+  FISH
+  LOTTERY
+}
+
+/// Mirrors `provider_list`.
+model Provider {
+  id        String        @id @default(cuid())
+  code      String        @unique // e.g. "PRAGMATIC", "EVOLUTION", "SPORTSBOOK"
+  name      String
+  type      ProviderType
+  isOnline  Boolean       @default(true) // false = Maintenance
+
+  games     Game[]
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+
+  @@map("provider")
+}
+
+/// Mirrors `game_list` / `game_list_v2`. SPORTSBOOK/LOTTERY get one row
+/// each with gameCode "" standing in for the whole product.
+model Game {
+  id              String   @id @default(cuid())
+  providerId      String
+  provider        Provider @relation(fields: [providerId], references: [id], onDelete: Cascade)
+
+  gameCode        String
+  name            String
+  banner          String?
+  bannerLandscape String?
+  isOnline        Boolean  @default(true)
+  /// Raw {"1": 0.25, "2": 0.5, ...} bet_levels map, PRAGMATIC only for now.
+  betLevels       Json?
+
+  gameSessions     GameSession[]
+  gameTransactions GameTransaction[]
+
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@unique([providerId, gameCode])
+  @@map("game")
+}
+
+/// One row per `game_launch` call — lets you resolve a `user_token` back
+/// to a user/game when the user_balance / transaction callbacks arrive.
+model GameSession {
+  id           String    @id @default(cuid())
+  userId       String
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  gameId       String?
+  game         Game?     @relation(fields: [gameId], references: [id])
+
+  providerCode String
+  gameCode     String?
+  userToken    String    @unique
+  launchUrl    String?
+  fcCode       String?
+  lobbyUrl     String?
+  rtp          Int?
+
+  createdAt    DateTime  @default(now())
+  expiresAt    DateTime?
+
+  @@index([userId])
+  @@map("game_session")
+}
+
+/// The Seamless wallet ledger: one row per `transaction` site-endpoint
+/// call (bet/win). This is the source of truth for GGR/history — User.balance
+/// is just a cache of "sum of this table so far".
+///
+/// IMPORTANT: dedupe strictly on `txnId`. `roundId` is shared by every
+/// inner-spin transaction of one bet and must NOT be used as an idempotency key.
+model GameTransaction {
+  id            String   @id @default(cuid())
+  userId        String
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  gameId        String?
+  game          Game?    @relation(fields: [gameId], references: [id])
+
+  providerCode  String
+  gameCode      String
+  /// "slot" | "live" | "SB" | "MN" | "FH" — kept as the literal string Nexus sends.
+  gameType      String
+  /// "debit" | "credit" | "debit_credit"
+  txnType       String
+  /// Round/bet type, e.g. "BASE", "baccarat", "accumulator".
+  roundType     String
+
+  roundId       BigInt
+  /// Idempotency key — unique per inner spin. NEVER reuse roundId for this.
+  txnId         String   @unique
+  /// Deprecated Oct 31 2026 — kept only for historical rows written before the cutover.
+  txnIdV2       String?
+
+  betMoney      Decimal  @default(0) @db.Decimal(18, 2)
+  winMoney      Decimal  @default(0) @db.Decimal(18, 2)
+  /// user_balance as Nexus reported it, BEFORE this transaction was applied.
+  balanceBefore Decimal  @db.Decimal(18, 2)
+  /// Balance your site returned in the response — becomes the new User.balance.
+  balanceAfter  Decimal  @db.Decimal(18, 2)
+  agentBalance  Decimal? @db.Decimal(18, 2)
+  isEnd         Boolean?
+
+  /// Parsed `info` field (live/sportsbook bet & result details).
+  info          Json?
+
+  // Free tour fields (present together, only on free-tour rounds)
+  tourId        String?
+  tourRestCount Int?
+  tourTotalWin  Decimal? @db.Decimal(18, 2)
+  tourEnd       Boolean?
+
+  // Bonus round fields (present together, only on bonus rounds)
+  bonusId       String?
+  bonusTotalWin Decimal? @db.Decimal(18, 2)
+  bonusEnd      Boolean?
+
+  createdAt     DateTime @default(now())
+
+  @@index([userId])
+  @@index([roundId])
+  @@index([providerCode])
+  @@map("game_transaction")
+}
+
+
+  
