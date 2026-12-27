@@ -7,7 +7,7 @@ import { seamlessWallet } from "@/lib/wallet";
  * Must answer within 5 seconds; logic lives in src/lib/wallet.ts.
  */
 const handler = createGoldApiHandler({
-  agentSecret: process.env.AGENT_SECRET ?? "",
+  agentSecret: process.env.NEXUS_AGENT_SECRET ?? "",
   agentCode: process.env.AGENT_CODE ?? undefined,
   wallet: seamlessWallet,
   onError: (err) => console.error("[gold_api]", err),
