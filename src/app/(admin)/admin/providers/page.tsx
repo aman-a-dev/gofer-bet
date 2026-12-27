@@ -1,5 +1,6 @@
 import { Badge } from "@/components/ui/badge";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
+import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import prisma from "@/lib/prisma";
 import { CatalogueSyncButton, ProviderOnlineToggle } from "@/components/admin/catalogue-manager";
 
@@ -19,19 +20,34 @@ export default async function AdminProvidersPage() {
       {providers.length === 0 ? (
         <Empty className="border"><EmptyHeader><EmptyTitle>No providers synced</EmptyTitle><EmptyDescription>Run “Sync from NexusGGR” or seed demo providers.</EmptyDescription></EmptyHeader></Empty>
       ) : (
-        <ul className="divide-y rounded-2xl border bg-card">
-          {providers.map((p) => (
-            <li key={p.id} className="flex items-center gap-3 p-3.5">
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-bold">{p.name} <span className="font-normal text-muted-foreground">· {p.code}</span></p>
-                <p className="text-xs text-muted-foreground">{p._count.games} games</p>
-              </div>
-              <Badge variant="secondary">{p.type}</Badge>
-              <Badge variant={p.isOnline ? "default" : "destructive"}>{p.isOnline ? "Online" : "Maintenance"}</Badge>
-              <ProviderOnlineToggle provider={{ id: p.id, code: p.code, name: p.name, type: p.type, isOnline: p.isOnline, gameCount: p._count.games }} />
-            </li>
-          ))}
-        </ul>
+        <section className="overflow-hidden rounded-2xl border bg-card">
+          <Table>
+            <TableCaption>{providers.length} providers synced from NexusGGR.</TableCaption>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Provider</TableHead>
+                <TableHead>Type</TableHead>
+                <TableHead className="text-right">Games</TableHead>
+                <TableHead>Status</TableHead>
+                <TableHead className="text-right">Online</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {providers.map((p) => (
+                <TableRow key={p.id}>
+                  <TableCell>
+                    <p className="font-bold">{p.name}</p>
+                    <p className="text-xs text-muted-foreground">{p.code}</p>
+                  </TableCell>
+                  <TableCell><Badge variant="secondary">{p.type}</Badge></TableCell>
+                  <TableCell className="text-right font-bold tabular-nums">{p._count.games}</TableCell>
+                  <TableCell><Badge variant={p.isOnline ? "default" : "destructive"}>{p.isOnline ? "Online" : "Maintenance"}</Badge></TableCell>
+                  <TableCell className="text-right"><ProviderOnlineToggle provider={{ id: p.id, code: p.code, name: p.name, type: p.type, isOnline: p.isOnline, gameCount: p._count.games }} /></TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </section>
       )}
     </div>
   );

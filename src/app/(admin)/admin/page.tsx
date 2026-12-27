@@ -1,25 +1,30 @@
 import Link from "next/link";
 import { IconUsers, IconCash, IconArrowUpRight, IconDeviceGamepad2, IconBuildingStore, IconArrowsExchange, IconChartPie } from "@tabler/icons-react";
-import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { getAdminStats } from "@/actions/admin";
 import { formatETB, formatNumber } from "@/lib/utils";
 import { GGR } from "@/lib/constants";
 import { CatalogueSyncButton } from "@/components/admin/catalogue-manager";
+import { ProfitChart } from "@/components/admin/profit-chart";
 
 export const dynamic = "force-dynamic";
 
 export default async function AdminDashboardPage() {
   const s = await getAdminStats();
-  const cards = [
-    { label: "Users", value: formatNumber(s.users), icon: IconUsers, href: "/admin/users" },
-    { label: "Pending withdrawals", value: formatNumber(s.pendingWithdrawals), icon: IconArrowUpRight, href: "/admin/withdrawals" },
-    { label: "Total deposits", value: formatETB(s.totalDeposits), icon: IconCash, href: "/admin/deposits" },
-    { label: "Paid withdrawals", value: formatETB(s.totalPaidWithdrawals), icon: IconArrowUpRight, href: "/admin/withdrawals" },
-    { label: "Total bet", value: formatETB(s.totalBet), icon: IconDeviceGamepad2, href: "/admin/transactions" },
-    { label: "Total win", value: formatETB(s.totalWin), icon: IconArrowsExchange, href: "/admin/transactions" },
-    { label: "Providers", value: formatNumber(s.providers), icon: IconBuildingStore, href: "/admin/providers" },
-    { label: "Games", value: formatNumber(s.games), icon: IconDeviceGamepad2, href: "/admin/games" },
+  const rows = [
+    { label: "Users", value: formatNumber(s.users), href: "/admin/users", icon: IconUsers },
+    { label: "Pending withdrawals", value: formatNumber(s.pendingWithdrawals), href: "/admin/withdrawals", icon: IconArrowUpRight },
+    { label: "Total deposits", value: formatETB(s.totalDeposits), href: "/admin/deposits", icon: IconCash },
+    { label: "Paid withdrawals", value: formatETB(s.totalPaidWithdrawals), href: "/admin/withdrawals", icon: IconArrowUpRight },
+    { label: "Total bet", value: formatETB(s.totalBet), href: "/admin/transactions", icon: IconDeviceGamepad2 },
+    { label: "Total win", value: formatETB(s.totalWin), href: "/admin/transactions", icon: IconArrowsExchange },
+    { label: "GGR (bet − win)", value: formatETB(s.ggr), href: "/admin/transactions", icon: IconChartPie },
+    { label: `Provider share (${Math.round(GGR * 100)}%)`, value: formatETB(s.providerShare), href: "/admin/transactions", icon: IconBuildingStore },
+    { label: "Your profit", value: formatETB(s.profit), href: "/admin/transactions", icon: IconCash },
+    { label: "Providers synced", value: formatNumber(s.providers), href: "/admin/providers", icon: IconBuildingStore },
+    { label: "Games synced", value: formatNumber(s.games), href: "/admin/games", icon: IconDeviceGamepad2 },
+    { label: "Game sessions", value: formatNumber(s.sessions), href: "/admin/transactions", icon: IconArrowsExchange },
   ];
 
   return (
@@ -40,23 +45,38 @@ export default async function AdminDashboardPage() {
         </div>
         <p className="mt-1 text-xs text-muted-foreground">GGR = total bet − total win across all game transactions.</p>
         {s.pendingWithdrawals > 0 && <Badge variant="destructive" className="mt-3"><Link href="/admin/withdrawals">{s.pendingWithdrawals} withdrawal(s) awaiting review</Link></Badge>}
+        <div className="mt-4">
+          <ProfitChart totalBet={s.totalBet} totalWin={s.totalWin} ggr={s.ggr} providerShare={s.providerShare} profit={s.profit} />
+        </div>
       </section>
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        {cards.map((c) => {
-          const Icon = c.icon;
-          return (
-            <Link key={c.label} href={c.href} className="group">
-              <Card className="h-full transition group-hover:border-primary/50">
-                <CardContent className="flex flex-col gap-1 p-4">
-                  <span className="flex items-center gap-1.5 text-[11px] font-semibold tracking-wide text-muted-foreground uppercase"><Icon className="size-3.5" />{c.label}</span>
-                  <span className="truncate font-heading text-lg font-bold">{c.value}</span>
-                </CardContent>
-              </Card>
-            </Link>
-          );
-        })}
-      </div>
+      <section className="overflow-hidden rounded-2xl border bg-card">
+        <Table>
+          <TableCaption>Platform totals — tap a row to open that section.</TableCaption>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Metric</TableHead>
+              <TableHead className="text-right">Value</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {rows.map((r) => {
+              const Icon = r.icon;
+              const highlight = r.label.startsWith("Your profit");
+              return (
+                <TableRow key={r.label} className={highlight ? "bg-primary/5 font-bold" : undefined}>
+                  <TableCell>
+                    <Link href={r.href} className="flex items-center gap-2 hover:text-primary">
+                      <Icon className="size-4 text-muted-foreground" />{r.label}
+                    </Link>
+                  </TableCell>
+                  <TableCell className="text-right font-heading font-bold tabular-nums">{r.value}</TableCell>
+                </TableRow>
+              );
+            })}
+          </TableBody>
+        </Table>
+      </section>
     </div>
   );
 }

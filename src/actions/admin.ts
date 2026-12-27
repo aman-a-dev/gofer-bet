@@ -214,7 +214,7 @@ export async function syncCatalogue(): Promise<ActionResult<{ providers: number;
     revalidatePath("/admin/providers");
     revalidatePath("/");
     return { ok: true, data: { providers: res.providers?.length ?? 0, games: gameCount } };
-  } catch (e) { return fail(e instanceof Error ? e.message : "Sync failed. Check AGENT_CODE / AGENT_TOKEN."); }
+  } catch (e) { return fail(e instanceof Error ? e.message : "Sync failed. Check NEXUS_AGENT_CODE / NEXUS_AGENT_TOKEN / NEXUS_API_ENDPOINT."); }
 }
 
 export async function setGameOnline(id: string, isOnline: boolean): Promise<ActionResult<{ isOnline: boolean }>> {

@@ -20,8 +20,8 @@ export interface GameCardData {
 }
 
 /**
- * Game card: cover image, bottom-to-top fade-up gradient layer with the
- * game name in bold and muted small provider/type text beneath it.
+ * Lobby game card (screenshot style): artwork on top, compact label bar
+ * beneath it with a small provider tag and the game name.
  */
 export function GameCard({ game, index = 0 }: { game: GameCardData; index?: number }) {
   const { data: session } = useSession();
@@ -30,38 +30,43 @@ export function GameCard({ game, index = 0 }: { game: GameCardData; index?: numb
 
   const inner = (
     <>
-      <div className="relative aspect-[4/3] w-full overflow-hidden bg-muted">
+      <div className="relative aspect-[4/5] w-full overflow-hidden bg-zinc-900 sm:aspect-[4/3]">
         {game.banner ? (
-          <Image src={game.banner} alt={game.name} fill sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 25vw" className="object-cover transition-transform duration-300 group-hover:scale-105" unoptimized />
+          <Image src={game.banner} alt={game.name} fill sizes="(max-width: 640px) 25vw, (max-width: 1024px) 20vw, 16vw" className="object-cover transition-transform duration-300 group-hover:scale-105" unoptimized />
         ) : (
-          <div className="flex h-full items-center justify-center bg-gradient-to-br from-primary/25 via-muted to-accent/30">
-            <IconPlayFootball className="size-10 text-muted-foreground" />
+          <div className="flex h-full items-center justify-center bg-gradient-to-br from-yellow-400/25 via-zinc-900 to-zinc-800">
+            <IconPlayFootball className="size-8 text-yellow-400/80" />
           </div>
         )}
-        {/* bottom-to-top fade-up layer */}
-        <motion.div
-          initial={{ opacity: 0, y: 14 }}
-          whileInView={{ opacity: 1, y: 0 }}
-          viewport={{ once: true, margin: "-40px" }}
-          transition={{ duration: 0.45, delay: Math.min(index * 0.04, 0.3) }}
-          className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/55 to-transparent px-3 pt-10 pb-2.5"
-        >
-          <p className="truncate text-sm font-bold text-white">{game.name}</p>
-          <p className="truncate text-[11px] font-semibold text-white/65">{game.providerName ?? game.providerCode}{game.gameCode ? ` · ${game.gameCode}` : ""}</p>
-        </motion.div>
-        {!game.isOnline && <Badge variant="destructive" className="absolute top-2 right-2">Maintenance</Badge>}
+        <div className="absolute inset-0 bg-black/0 transition group-hover:bg-black/25" aria-hidden />
+        <span className="absolute inset-0 flex items-center justify-center opacity-0 transition group-hover:opacity-100" aria-hidden>
+          <span className="flex size-10 items-center justify-center rounded-full bg-yellow-400 text-black shadow-lg">
+            <IconPlayFootball className="size-5" />
+          </span>
+        </span>
+        {!game.isOnline && <Badge variant="destructive" className="absolute top-1.5 right-1.5 text-[10px]">Maintenance</Badge>}
+      </div>
+      <div className="flex items-center gap-1.5 px-2 py-1.5">
+        <span className="shrink-0 rounded bg-yellow-400/15 px-1 py-px text-[9px] font-black tracking-wide text-yellow-500 uppercase">{game.providerCode}</span>
+        <p className="min-w-0 flex-1 truncate text-[11px] leading-tight font-bold text-zinc-100 sm:text-xs">{game.name}</p>
       </div>
     </>
   );
 
-  const cls = cn("group block overflow-hidden rounded-2xl border bg-card shadow-sm transition hover:shadow-md hover:border-primary/40 focus-visible:ring-2 focus-visible:ring-ring outline-none", !game.isOnline && "pointer-events-none opacity-60");
+  const cls = cn("group block overflow-hidden rounded-xl border border-white/10 bg-zinc-950 shadow-sm transition hover:border-yellow-400/50 hover:shadow-md focus-visible:ring-2 focus-visible:ring-yellow-400 outline-none", !game.isOnline && "pointer-events-none opacity-60");
+
+  const wrapped = (
+    <motion.div initial={{ opacity: 0, y: 10 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, margin: "-20px" }} transition={{ duration: 0.35, delay: Math.min((index % 12) * 0.03, 0.3) }}>
+      {inner}
+    </motion.div>
+  );
 
   if (!signedIn) {
     return (
       <button type="button" onClick={() => openAuthDialog("Sign in with Telegram to play this game.")} className={cn(cls, "w-full text-left")} aria-label={`Play ${game.name}`}>
-        {inner}
+        {wrapped}
       </button>
     );
   }
-  return <Link href={href} className={cls} aria-label={`Play ${game.name}`}>{inner}</Link>;
+  return <Link href={href} className={cls} aria-label={`Play ${game.name}`}>{wrapped}</Link>;
 }

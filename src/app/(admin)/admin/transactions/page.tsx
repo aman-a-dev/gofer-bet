@@ -1,5 +1,6 @@
 import { Badge } from "@/components/ui/badge";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
+import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { listTransactions } from "@/actions/admin";
 import { formatETB, formatDateTime } from "@/lib/utils";
 
@@ -18,19 +19,41 @@ export default async function AdminTransactionsPage() {
       {rows.length === 0 ? (
         <Empty className="border"><EmptyHeader><EmptyTitle>No game activity yet</EmptyTitle><EmptyDescription>Bets and wins from NexusGGR games will appear here.</EmptyDescription></EmptyHeader></Empty>
       ) : (
-        <ul className="divide-y rounded-2xl border bg-card">
-          {rows.map((g) => (
-            <li key={g.id} className="flex flex-wrap items-center gap-3 p-3.5">
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-bold">{g.user.name} <span className="font-normal text-muted-foreground">· {g.gameCode}</span></p>
-                <p className="truncate text-xs text-muted-foreground">{g.providerCode} · {g.gameType} · {formatDateTime(g.createdAt)}</p>
-              </div>
-              <Badge variant="outline">{g.txnType}</Badge>
-              <span className="text-xs text-muted-foreground">bet {formatETB(g.betMoney)} · win {formatETB(g.winMoney)}</span>
-              <span className="text-sm font-bold">{formatETB(g.balanceAfter)}</span>
-            </li>
-          ))}
-        </ul>
+        <section className="overflow-hidden rounded-2xl border bg-card">
+          <Table>
+            <TableCaption>Latest {rows.length} seamless transactions.</TableCaption>
+            <TableHeader>
+              <TableRow>
+                <TableHead>User</TableHead>
+                <TableHead>Game</TableHead>
+                <TableHead>Type</TableHead>
+                <TableHead>Date</TableHead>
+                <TableHead className="text-right">Bet</TableHead>
+                <TableHead className="text-right">Win</TableHead>
+                <TableHead className="text-right">Balance after</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {rows.map((g) => (
+                <TableRow key={g.id}>
+                  <TableCell>
+                    <p className="font-bold">{g.user.name}</p>
+                    <p className="text-xs text-muted-foreground">{g.user.email}</p>
+                  </TableCell>
+                  <TableCell>
+                    <p className="font-medium">{g.gameCode}</p>
+                    <p className="text-xs text-muted-foreground">{g.providerCode} · {g.gameType}</p>
+                  </TableCell>
+                  <TableCell><Badge variant="outline">{g.txnType}</Badge></TableCell>
+                  <TableCell className="whitespace-nowrap text-muted-foreground">{formatDateTime(g.createdAt)}</TableCell>
+                  <TableCell className="text-right tabular-nums">{formatETB(g.betMoney)}</TableCell>
+                  <TableCell className="text-right tabular-nums">{formatETB(g.winMoney)}</TableCell>
+                  <TableCell className="text-right font-bold tabular-nums">{formatETB(g.balanceAfter)}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </section>
       )}
     </div>
   );

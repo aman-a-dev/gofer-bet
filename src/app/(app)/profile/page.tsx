@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { IconBrandTelegram, IconMail, IconPhone, IconCalendar, IconShieldCheck, IconLogout, IconCash, IconArrowUpRight, IconDeviceGamepad2 } from "@tabler/icons-react";
+import { IconBrandTelegram, IconMail, IconPhone, IconCalendar, IconShieldCheck, IconLogout, IconCash, IconArrowUpRight, IconDeviceGamepad2, IconSettings, IconDeviceMobile, IconWorld, IconClock } from "@tabler/icons-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -13,6 +13,24 @@ import { formatETB, formatDateTime, toNumber } from "@/lib/utils";
 import { SUPPORTLINK } from "@/lib/constants";
 
 export const dynamic = "force-dynamic";
+
+
+/** Turn a raw user-agent string into a short readable label. */
+function parseUserAgent(ua: string | null | undefined): string {
+  if (!ua) return "Unknown device";
+  const os = /Android/i.test(ua) ? "Android" : /iPhone|iPad/i.test(ua) ? "iOS" : /Windows/i.test(ua) ? "Windows" : /Macintosh|Mac OS/i.test(ua) ? "macOS" : /Linux/i.test(ua) ? "Linux" : "Unknown OS";
+  const browser = /Edg\//i.test(ua) ? "Edge" : /OPR\/|Opera/i.test(ua) ? "Opera" : /Chrome/i.test(ua) ? "Chrome" : /Firefox/i.test(ua) ? "Firefox" : /Safari/i.test(ua) ? "Safari" : "Browser";
+  return `${browser} on ${os}`;
+}
+
+function relativeDays(from: Date, to: Date): string {
+  const ms = to.getTime() - from.getTime();
+  const days = Math.floor(ms / 86400000);
+  if (days <= 0) return "today";
+  if (days === 1) return "tomorrow";
+  if (days < 30) return `in ${days} days`;
+  return `in ${Math.floor(days / 30)} month(s)`;
+}
 
 export default async function ProfilePage() {
   const user = await getCurrentUser();
@@ -45,7 +63,14 @@ export default async function ProfilePage() {
           </div>
           <p className="truncate text-sm text-muted-foreground">{user.telegramUsername ? `@${user.telegramUsername}` : "Telegram user"}</p>
           <p className="mt-1 font-heading text-lg font-bold text-primary">{formatETB(toNumber(user.balance))}</p>
-          <div className="mt-2"><AccountSwitcher current={{ id: user.id, name: user.name, username: user.telegramUsername, image: user.image }} /></div>
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <AccountSwitcher current={{ id: user.id, name: user.name, username: user.telegramUsername, image: user.image }} />
+            {(user.role ?? "USER").toUpperCase() === "ADMIN" && (
+              <Link href="/admin" className={buttonVariants({ size: "sm" })}>
+                <IconSettings className="mr-1.5 size-4" /> Admin panel
+              </Link>
+            )}
+          </div>
         </div>
       </section>
 
@@ -66,11 +91,20 @@ export default async function ProfilePage() {
         </dl>
         <Separator className="my-4" />
         <h2 className="mb-3 font-heading text-sm font-bold">Session</h2>
-        <dl className="flex flex-col gap-3 text-sm">
-          <Row label="Signed in device / IP" value={lastSession ? `${lastSession.ipAddress ?? "—"} · ${lastSession.userAgent ?? "Telegram"}` : "This device"} />
-          <Row label="Session expires" value={lastSession ? formatDateTime(lastSession.expiresAt) : "—"} />
-          <Row label="User ID" value={user.id} />
-        </dl>
+        {lastSession ? (
+          <dl className="flex flex-col gap-3 text-sm">
+            <Row icon={<IconDeviceMobile className="size-4" />} label="This device" value={parseUserAgent(lastSession.userAgent)} />
+            <Row icon={<IconWorld className="size-4" />} label="IP address" value={lastSession.ipAddress ?? "Not recorded"} />
+            <Row icon={<IconClock className="size-4" />} label="Signed in" value={formatDateTime(lastSession.createdAt)} />
+            <Row icon={<IconCalendar className="size-4" />} label="Expires" value={`${formatDateTime(lastSession.expiresAt)} (${relativeDays(lastSession.createdAt, lastSession.expiresAt)})`} />
+            <Row label="User ID" value={user.id} />
+          </dl>
+        ) : (
+          <dl className="flex flex-col gap-3 text-sm">
+            <Row icon={<IconDeviceMobile className="size-4" />} label="This device" value="Current browser session" />
+            <Row label="User ID" value={user.id} />
+          </dl>
+        )}
       </section>
 
       {user.banned && (

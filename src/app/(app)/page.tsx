@@ -1,11 +1,10 @@
 import Link from "next/link";
-import { IconCash, IconArrowUpRight, IconShieldCheck } from "@tabler/icons-react";
+import { IconCash, IconShieldCheck } from "@tabler/icons-react";
 import prisma from "@/lib/prisma";
 import { GamesBrowser } from "@/components/games/games-browser";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { getCurrentUser } from "@/lib/session";
-import { toNumber, formatETB } from "@/lib/utils";
 import { SUPPORTLINK } from "@/lib/constants";
 
 export const dynamic = "force-dynamic";
@@ -39,33 +38,20 @@ export default async function HomePage() {
 
   return (
     <main className="flex flex-col gap-6">
-      <section className="overflow-hidden rounded-3xl border bg-gradient-to-br from-primary/15 via-card to-accent/20 p-5 sm:p-7">
-        <Badge variant="secondary" className="mb-3"><IconShieldCheck className="size-3" /> Telebirr deposits · ETB only</Badge>
-        <h1 className="font-heading text-2xl font-bold tracking-tight text-balance sm:text-3xl">
-          {user ? `Welcome back, ${user.name.split(" ")[0]}` : "Play mini games. Win in Birr."}
-        </h1>
-        <p className="mt-2 max-w-xl text-sm text-muted-foreground">
-          Deposit from 50 Br, play instantly, and withdraw winnings from 500 Br. Your wallet balance updates in real time.
-        </p>
-        <div className="mt-4 flex flex-wrap items-center gap-2">
-          {user ? (
-            <>
-              <span className="rounded-full border bg-background px-3 py-1.5 text-sm font-bold">Balance {formatETB(toNumber(user.balance))}</span>
-              <Link href="/wallet/deposit" className={buttonVariants({ size: "sm" })}><IconCash className="mr-1 size-4" /> Deposit</Link>
-              <Link href="/wallet/withdraw" className={buttonVariants({ size: "sm", variant: "outline" })}><IconArrowUpRight className="mr-1 size-4" /> Withdraw</Link>
-            </>
-          ) : (
-            <Link href="/wallet/deposit" className={buttonVariants({ size: "sm" })}>Deposit &amp; play</Link>
-          )}
-          <a href={SUPPORTLINK} target="_blank" rel="noreferrer" className="text-sm font-semibold text-primary hover:underline">Support on Telegram</a>
+      <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-yellow-400/20 bg-gradient-to-r from-yellow-400/10 via-zinc-950 to-zinc-950 px-4 py-3.5">
+        <div className="min-w-0">
+          <p className="flex items-center gap-1.5 text-[11px] font-bold tracking-wide text-yellow-400 uppercase"><IconShieldCheck className="size-3.5" /> Telebirr deposits · ETB only</p>
+          <h1 className="mt-0.5 truncate font-heading text-lg font-black text-white">
+            {user ? `Welcome back, ${user.name.split(" ")[0]}` : "Play mini games. Win in Birr."}
+          </h1>
+        </div>
+        <div className="flex items-center gap-2">
+          <Link href="/wallet/deposit" className={buttonVariants({ size: "sm" })}><IconCash className="mr-1 size-4" /> Deposit</Link>
+          <a href={SUPPORTLINK} target="_blank" rel="noreferrer" className="text-xs font-bold text-yellow-400 hover:underline">Support</a>
         </div>
       </section>
 
       <section aria-label="Games">
-        <div className="mb-3 flex items-end justify-between gap-3">
-          <h2 className="font-heading text-lg font-bold">Games</h2>
-          <p className="text-xs text-muted-foreground">Mini games first · tap a game to launch</p>
-        </div>
         <GamesBrowser
           games={miniFirst.map((g) => ({ id: g.id, providerCode: g.provider.code, providerName: g.provider.name, gameCode: g.gameCode, name: g.name, banner: g.banner, isOnline: g.isOnline }))}
           providers={providers.map((p) => ({ code: p.code, name: p.name, type: p.type }))}

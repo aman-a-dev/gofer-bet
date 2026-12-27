@@ -1,6 +1,7 @@
 import Image from "next/image";
 import { Badge } from "@/components/ui/badge";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
+import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import prisma from "@/lib/prisma";
 import { CatalogueSyncButton, GameOnlineToggle } from "@/components/admin/catalogue-manager";
 
@@ -18,21 +19,39 @@ export default async function AdminGamesPage() {
         <CatalogueSyncButton />
       </div>
       {games.length === 0 ? (
-        <Empty className="border"><EmptyHeader><EmptyTitle>No games synced</EmptyTitle><EmptyDescription>Run “Sync from NexusGGR” (needs AGENT_CODE / AGENT_TOKEN) or seed demo games.</EmptyDescription></EmptyHeader></Empty>
+        <Empty className="border"><EmptyHeader><EmptyTitle>No games synced</EmptyTitle><EmptyDescription>Run “Sync from NexusGGR” (needs NEXUS_AGENT_CODE / NEXUS_AGENT_TOKEN) or seed demo games.</EmptyDescription></EmptyHeader></Empty>
       ) : (
-        <ul className="divide-y rounded-2xl border bg-card">
-          {games.map((g) => (
-            <li key={g.id} className="flex items-center gap-3 p-3">
-              {g.banner ? <Image src={g.banner} alt="" width={64} height={48} className="h-12 w-16 shrink-0 rounded-lg object-cover" unoptimized /> : <span className="flex h-12 w-16 shrink-0 items-center justify-center rounded-lg bg-muted text-xs font-bold">{g.provider.code.slice(0, 2)}</span>}
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-bold">{g.name}</p>
-                <p className="truncate text-xs text-muted-foreground">{g.provider.name} · {g.gameCode}</p>
-              </div>
-              <Badge variant={g.isOnline ? "default" : "destructive"}>{g.isOnline ? "Online" : "Maintenance"}</Badge>
-              <GameOnlineToggle game={{ id: g.id, name: g.name, gameCode: g.gameCode, banner: g.banner, isOnline: g.isOnline, providerCode: g.provider.code, providerName: g.provider.name }} />
-            </li>
-          ))}
-        </ul>
+        <section className="overflow-hidden rounded-2xl border bg-card">
+          <Table>
+            <TableCaption>Showing {games.length} synced games. Use the switch to put a game in maintenance.</TableCaption>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Game</TableHead>
+                <TableHead>Provider</TableHead>
+                <TableHead>Status</TableHead>
+                <TableHead className="text-right">Online</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {games.map((g) => (
+                <TableRow key={g.id}>
+                  <TableCell>
+                    <div className="flex items-center gap-3">
+                      {g.banner ? <Image src={g.banner} alt="" width={64} height={48} className="h-12 w-16 shrink-0 rounded-lg object-cover" unoptimized /> : <span className="flex h-12 w-16 shrink-0 items-center justify-center rounded-lg bg-muted text-xs font-bold">{g.provider.code.slice(0, 2)}</span>}
+                      <span className="min-w-0">
+                        <span className="block max-w-56 truncate text-sm font-bold">{g.name}</span>
+                        <span className="block truncate text-xs text-muted-foreground">{g.gameCode}</span>
+                      </span>
+                    </div>
+                  </TableCell>
+                  <TableCell className="whitespace-nowrap">{g.provider.name}</TableCell>
+                  <TableCell><Badge variant={g.isOnline ? "default" : "destructive"}>{g.isOnline ? "Online" : "Maintenance"}</Badge></TableCell>
+                  <TableCell className="text-right"><GameOnlineToggle game={{ id: g.id, name: g.name, gameCode: g.gameCode, banner: g.banner, isOnline: g.isOnline, providerCode: g.provider.code, providerName: g.provider.name }} /></TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </section>
       )}
     </div>
   );

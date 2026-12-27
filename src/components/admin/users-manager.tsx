@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { IconSearch, IconRefresh, IconCash, IconArrowUpRight, IconDeviceGamepad2, IconArrowsExchange, IconBan, IconShield, IconUser } from "@tabler/icons-react";
+import { IconSearch, IconRefresh, IconBan, IconShield, IconUser } from "@tabler/icons-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -11,6 +11,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Label } from "@/components/ui/label";
 import { Spinner } from "@/components/ui/spinner";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
 import { listUsers, getUserDetail, setUserBan, adjustBalance, setUserRole } from "@/actions/admin";
 import { toast } from "@/components/ui/toast";
@@ -101,33 +102,44 @@ export function UsersManager({ initial }: { initial: Row[] }) {
       {rows.length === 0 ? (
         <Empty className="border"><EmptyHeader><EmptyTitle>No users found</EmptyTitle><EmptyDescription>Users appear here after their first Telegram sign-in.</EmptyDescription></EmptyHeader></Empty>
       ) : (
-        <div className="grid gap-3 md:grid-cols-2">
-          {rows.map((row) => (
-            <div key={row.user.id} className="rounded-2xl border bg-card p-4">
-              <button type="button" onClick={() => openDetail(row)} className="flex w-full items-center gap-3 text-left">
-                <Avatar className="size-11"><AvatarImage src={row.user.image ?? undefined} alt="" /><AvatarFallback>{initials(row.user.name)}</AvatarFallback></Avatar>
-                <span className="min-w-0 flex-1">
-                  <span className="flex flex-wrap items-center gap-2">
-                    <span className="font-heading text-sm font-bold">{row.user.name}</span>
-                    {row.user.role === "ADMIN" && <Badge><IconShield className="size-3" /> Admin</Badge>}
-                    {row.user.banned && <Badge variant="destructive"><IconBan className="size-3" /> Banned</Badge>}
-                  </span>
-                  <span className="block truncate text-xs text-muted-foreground">{row.user.telegramUsername ? `@${row.user.telegramUsername} · ` : ""}{row.user.email}</span>
-                </span>
-                <span className="text-right">
-                  <span className="block font-heading text-sm font-bold">{formatETB(row.user.balance)}</span>
-                  <span className="block text-[11px] text-muted-foreground">Balance</span>
-                </span>
-              </button>
-              <div className="mt-3 flex flex-wrap gap-2 border-t pt-3 text-xs">
-                <RelationChip icon={<IconCash className="size-3.5" />} label="Deposits" count={row.counts.deposits} onClick={() => openDetail(row)} />
-                <RelationChip icon={<IconArrowUpRight className="size-3.5" />} label="Withdrawals" count={row.counts.withdrawals} onClick={() => openDetail(row)} />
-                <RelationChip icon={<IconDeviceGamepad2 className="size-3.5" />} label="Game sessions" count={row.counts.gameSessions} onClick={() => openDetail(row)} />
-                <RelationChip icon={<IconArrowsExchange className="size-3.5" />} label="Transactions" count={row.counts.gameTransactions} onClick={() => openDetail(row)} />
-              </div>
-            </div>
-          ))}
-        </div>
+        <section className="overflow-hidden rounded-2xl border bg-card">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>User</TableHead>
+                <TableHead className="text-right">Balance</TableHead>
+                <TableHead className="text-right">Deposits</TableHead>
+                <TableHead className="text-right">Withdrawals</TableHead>
+                <TableHead className="text-right">Sessions</TableHead>
+                <TableHead className="text-right">Transactions</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {rows.map((row) => (
+                <TableRow key={row.user.id} onClick={() => openDetail(row)} className="cursor-pointer">
+                  <TableCell>
+                    <span className="flex items-center gap-3">
+                      <Avatar className="size-9 shrink-0"><AvatarImage src={row.user.image ?? undefined} alt="" /><AvatarFallback>{initials(row.user.name)}</AvatarFallback></Avatar>
+                      <span className="min-w-0">
+                        <span className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-heading text-sm font-bold">{row.user.name}</span>
+                          {row.user.role === "ADMIN" && <Badge><IconShield className="size-3" /> Admin</Badge>}
+                          {row.user.banned && <Badge variant="destructive"><IconBan className="size-3" /> Banned</Badge>}
+                        </span>
+                        <span className="block max-w-64 truncate text-xs text-muted-foreground">{row.user.telegramUsername ? `@${row.user.telegramUsername} · ` : ""}{row.user.email}</span>
+                      </span>
+                    </span>
+                  </TableCell>
+                  <TableCell className="text-right font-heading font-bold whitespace-nowrap tabular-nums">{formatETB(row.user.balance)}</TableCell>
+                  <TableCell className="text-right tabular-nums">{row.counts.deposits}</TableCell>
+                  <TableCell className="text-right tabular-nums">{row.counts.withdrawals}</TableCell>
+                  <TableCell className="text-right tabular-nums">{row.counts.gameSessions}</TableCell>
+                  <TableCell className="text-right tabular-nums">{row.counts.gameTransactions}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </section>
       )}
 
       <Dialog open={!!selected} onOpenChange={(o) => !o && setSelected(null)}>
@@ -165,27 +177,31 @@ export function UsersManager({ initial }: { initial: Row[] }) {
                 </TabsList>
                 <TabsContent value="deposits">
                   {detail.deposits.length === 0 ? <Empty><EmptyHeader><EmptyTitle>No deposits</EmptyTitle></EmptyHeader></Empty> : (
-                    <ul className="divide-y rounded-xl border">
-                      {detail.deposits.map((d) => <li key={d.id} className="flex justify-between gap-2 p-3 text-sm"><span>{d.provider}<span className="block text-xs text-muted-foreground">{formatDateTime(d.createdAt)}</span></span><strong>{formatETB(d.amount)}</strong></li>)}
-                    </ul>)}
+                    <div className="overflow-x-auto rounded-xl border"><Table>
+                      <TableHeader><TableRow><TableHead>Provider</TableHead><TableHead>Date</TableHead><TableHead className="text-right">Amount</TableHead></TableRow></TableHeader>
+                      <TableBody>{detail.deposits.map((d) => <TableRow key={d.id}><TableCell>{d.provider}</TableCell><TableCell className="whitespace-nowrap text-muted-foreground">{formatDateTime(d.createdAt)}</TableCell><TableCell className="text-right font-bold tabular-nums">{formatETB(d.amount)}</TableCell></TableRow>)}</TableBody>
+                    </Table></div>)}
                 </TabsContent>
                 <TabsContent value="withdrawals">
                   {detail.withdrawals.length === 0 ? <Empty><EmptyHeader><EmptyTitle>No withdrawals</EmptyTitle></EmptyHeader></Empty> : (
-                    <ul className="divide-y rounded-xl border">
-                      {detail.withdrawals.map((w) => <li key={w.id} className="flex justify-between gap-2 p-3 text-sm"><span>{w.payoutMethod} → {w.payoutAccount}<span className="block text-xs text-muted-foreground">{w.status} · {formatDateTime(w.createdAt)}</span></span><strong>{formatETB(w.amount)}</strong></li>)}
-                    </ul>)}
+                    <div className="overflow-x-auto rounded-xl border"><Table>
+                      <TableHeader><TableRow><TableHead>Payout</TableHead><TableHead>Status</TableHead><TableHead>Date</TableHead><TableHead className="text-right">Amount</TableHead></TableRow></TableHeader>
+                      <TableBody>{detail.withdrawals.map((w) => <TableRow key={w.id}><TableCell>{w.payoutMethod} → {w.payoutAccount}</TableCell><TableCell><Badge variant="outline">{w.status}</Badge></TableCell><TableCell className="whitespace-nowrap text-muted-foreground">{formatDateTime(w.createdAt)}</TableCell><TableCell className="text-right font-bold tabular-nums">{formatETB(w.amount)}</TableCell></TableRow>)}</TableBody>
+                    </Table></div>)}
                 </TabsContent>
                 <TabsContent value="games">
                   {detail.gameTransactions.length === 0 ? <Empty><EmptyHeader><EmptyTitle>No game transactions</EmptyTitle></EmptyHeader></Empty> : (
-                    <ul className="divide-y rounded-xl border">
-                      {detail.gameTransactions.map((g) => <li key={g.id} className="flex justify-between gap-2 p-3 text-sm"><span>{g.providerCode} · {g.gameCode}<span className="block text-xs text-muted-foreground">{g.txnType} · bet {formatETB(g.betMoney)} · win {formatETB(g.winMoney)}</span></span><span className="text-xs text-muted-foreground">{formatDateTime(g.createdAt)}</span></li>)}
-                    </ul>)}
+                    <div className="overflow-x-auto rounded-xl border"><Table>
+                      <TableHeader><TableRow><TableHead>Game</TableHead><TableHead>Type</TableHead><TableHead>Bet / Win</TableHead><TableHead>Date</TableHead></TableRow></TableHeader>
+                      <TableBody>{detail.gameTransactions.map((g) => <TableRow key={g.id}><TableCell>{g.providerCode} · {g.gameCode}</TableCell><TableCell><Badge variant="outline">{g.txnType}</Badge></TableCell><TableCell className="whitespace-nowrap tabular-nums">bet {formatETB(g.betMoney)} · win {formatETB(g.winMoney)}</TableCell><TableCell className="whitespace-nowrap text-muted-foreground">{formatDateTime(g.createdAt)}</TableCell></TableRow>)}</TableBody>
+                    </Table></div>)}
                 </TabsContent>
                 <TabsContent value="sessions">
                   {detail.sessions.length === 0 ? <Empty><EmptyHeader><EmptyTitle>No sessions</EmptyTitle></EmptyHeader></Empty> : (
-                    <ul className="divide-y rounded-xl border">
-                      {detail.sessions.map((s) => <li key={s.id} className="p-3 text-sm">{s.ipAddress ?? "—"}<span className="block truncate text-xs text-muted-foreground">{s.userAgent ?? ""} · expires {formatDateTime(s.expiresAt)}</span></li>)}
-                    </ul>)}
+                    <div className="overflow-x-auto rounded-xl border"><Table>
+                      <TableHeader><TableRow><TableHead>IP address</TableHead><TableHead>Device / browser</TableHead><TableHead>Expires</TableHead></TableRow></TableHeader>
+                      <TableBody>{detail.sessions.map((s) => <TableRow key={s.id}><TableCell className="font-medium whitespace-nowrap">{s.ipAddress ?? "—"}</TableCell><TableCell className="max-w-64 truncate text-muted-foreground" title={s.userAgent ?? ""}>{s.userAgent ?? "—"}</TableCell><TableCell className="whitespace-nowrap text-muted-foreground">{formatDateTime(s.expiresAt)}</TableCell></TableRow>)}</TableBody>
+                    </Table></div>)}
                 </TabsContent>
               </Tabs>
 
@@ -216,14 +232,6 @@ export function UsersManager({ initial }: { initial: Row[] }) {
         </DialogContent>
       </Dialog>
     </div>
-  );
-}
-
-function RelationChip({ icon, label, count, onClick }: { icon: React.ReactNode; label: string; count: number; onClick: () => void }) {
-  return (
-    <button type="button" onClick={onClick} className="flex items-center gap-1.5 rounded-full border bg-muted/50 px-2.5 py-1 font-semibold hover:border-primary/50 hover:text-primary">
-      {icon} {count} {label}
-    </button>
   );
 }
 
