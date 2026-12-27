@@ -1,5 +1,5 @@
-import { NexusApiError, NexusTransportError, assertSuccess } from './errors.js';
-import type { BaseResponse } from './types.js';
+import { NexusApiError, NexusTransportError, assertSuccess } from './errors';
+import type { BaseResponse } from './types';
 import type {
   BonusCancelParams,
   BonusCancelResponse,
@@ -23,7 +23,7 @@ import type {
   TourCreateResponse,
   TourHistoryParams,
   TourHistoryResponse,
-} from './types.js';
+} from './types';
 
 export interface NexusGGRClientOptions {
   agentCode: string;

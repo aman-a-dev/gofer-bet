@@ -1,4 +1,4 @@
-import type { BaseResponse } from './types.js';
+import type { BaseResponse } from './types';
 
 /** All documented NexusGGR response codes. Decide on `code`/`status`, never on `msg`. */
 export const NexusCode = {

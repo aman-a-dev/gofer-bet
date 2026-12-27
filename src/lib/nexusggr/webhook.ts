@@ -1,11 +1,11 @@
-import { InsufficientFundsError } from './errors.js';
+import { InsufficientFundsError } from './errors';
 import type {
   GameTxnDetail,
   GoldApiRequest,
   GoldApiResponse,
   TransactionRequest,
   UserBalanceRequest,
-} from './types.js';
+} from './types';
 
 export interface SeamlessWallet {
   /** Current balance for user. Return 0 if user doesn't exist / has no funds yet. */

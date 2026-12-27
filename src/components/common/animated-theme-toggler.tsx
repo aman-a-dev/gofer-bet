@@ -5,7 +5,7 @@ import { IconMoon, IconSun } from "@tabler/icons-react"
 import { flushSync } from "react-dom"
 
 import { cn } from "@/lib/utils"
-import { useTheme } from "@/components/common/context"
+import { useTheme } from "@/components/common/provider"
 
 export type TransitionVariant =
   | "circle"

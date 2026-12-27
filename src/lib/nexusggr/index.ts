@@ -1,20 +1,20 @@
-export { NexusGGRClient } from './client.js';
-export type { NexusGGRClientOptions } from './client.js';
+export { NexusGGRClient } from './client';
+export type { NexusGGRClientOptions } from './client';
 
 export {
   NexusCode,
   NexusApiError,
   NexusTransportError,
   InsufficientFundsError,
-} from './errors.js';
-export type { NexusCodeValue } from './errors.js';
+} from './errors';
+export type { NexusCodeValue } from './errors';
 
 export {
   createGoldApiHandler,
   pickDetail,
   parseInfo,
   parseSportsbookInfo,
-} from './webhook.js';
-export type { SeamlessWallet, WebhookOptions } from './webhook.js';
+} from './webhook';
+export type { SeamlessWallet, WebhookOptions } from './webhook';
 
-export * from './types.js';
+export * from './types';
