@@ -11,9 +11,14 @@ export default async function GamePage({ params }: { params: Promise<{ providerC
   if (!user) redirect("/?auth=1");
 
   const decodedCode = gameCode === "lobby" ? "" : decodeURIComponent(gameCode);
-  const game = decodedCode
-    ? await prisma.game.findFirst({ where: { gameCode: decodedCode, provider: { code: decodeURIComponent(providerCode) } }, include: { provider: true } })
-    : null;
+  let game = null as Awaited<ReturnType<typeof prisma.game.findFirst<{ include: { provider: true } }>>> | null;
+  if (decodedCode) {
+    try {
+      game = await prisma.game.findFirst({ where: { gameCode: decodedCode, provider: { code: decodeURIComponent(providerCode) } }, include: { provider: true } });
+    } catch (err) {
+      console.error("[game] lookup failed:", err);
+    }
+  }
 
   const gameName = game?.name ?? (decodedCode || decodeURIComponent(providerCode));
 

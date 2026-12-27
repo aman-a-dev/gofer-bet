@@ -12,15 +12,24 @@ export const dynamic = "force-dynamic";
 
 export default async function HomePage() {
   const user = await getCurrentUser();
-  const [providers, games] = await Promise.all([
-    prisma.provider.findMany({ where: { isOnline: true }, orderBy: { name: "asc" } }),
-    prisma.game.findMany({
-      where: { isOnline: true, provider: { isOnline: true } },
-      orderBy: [{ provider: { name: "asc" } }, { name: "asc" }],
-      take: 500,
-      include: { provider: { select: { code: true, name: true, type: true } } },
-    }),
-  ]);
+  // First-load safety: if DATABASE_URL is unset/unmigrated the DB is
+  // unreachable — render the shell with an empty catalogue instead of
+  // throwing in the Server Component (React error #441 in production).
+  let providers: Awaited<ReturnType<typeof prisma.provider.findMany>> = [];
+  let games: Awaited<ReturnType<typeof prisma.game.findMany<{ include: { provider: { select: { code: true; name: true; type: true } } } }>>> = [];
+  try {
+    [providers, games] = await Promise.all([
+      prisma.provider.findMany({ where: { isOnline: true }, orderBy: { name: "asc" } }),
+      prisma.game.findMany({
+        where: { isOnline: true, provider: { isOnline: true } },
+        orderBy: [{ provider: { name: "asc" } }, { name: "asc" }],
+        take: 500,
+        include: { provider: { select: { code: true, name: true, type: true } } },
+      }),
+    ]);
+  } catch (err) {
+    console.error("[home] catalogue query failed (is DATABASE_URL set and migrated?):", err);
+  }
 
   const miniFirst = [...games].sort((a, b) => {
     const am = a.provider.type === "MINI" ? 0 : 1;

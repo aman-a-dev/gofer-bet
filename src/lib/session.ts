@@ -4,14 +4,26 @@ import prisma from "@/lib/prisma";
 import { toNumber } from "@/lib/utils";
 
 export async function getSession() {
-  return auth.api.getSession({ headers: await headers() });
+  try {
+    return await auth.api.getSession({ headers: await headers() });
+  } catch (err) {
+    // A DB/session failure must not crash Server Component render
+    // (production surfaces it only as React error #441). Treat as signed-out.
+    console.error("[session] getSession failed, treating as signed out:", err);
+    return null;
+  }
 }
 
 export async function getCurrentUser() {
-  const session = await getSession();
-  if (!session?.user) return null;
-  const user = await prisma.user.findUnique({ where: { id: session.user.id } });
-  return user;
+  try {
+    const session = await getSession();
+    if (!session?.user) return null;
+    const user = await prisma.user.findUnique({ where: { id: session.user.id } });
+    return user;
+  } catch (err) {
+    console.error("[session] getCurrentUser failed:", err);
+    return null;
+  }
 }
 
 /** For server actions: throws a friendly error when signed out. */

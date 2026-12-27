@@ -38,7 +38,7 @@ export interface NexusGGRClientOptions {
   throwOnError?: boolean;
 }
 
-const DEFAULT_BASE = process.env.NEXUS_API_ENDPOINT ?? 'https://api.nexusggr.dev';
+const DEFAULT_BASE = 'https://api.nexusggr.com';
 
 /**
  * Outbound client — YOU call NexusGGR.
