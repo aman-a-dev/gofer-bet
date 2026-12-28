@@ -1,18 +1,25 @@
 // prisma/seed.ts
 /**
- * Seeds Provider + Game rows from the REAL NexusGGR Seamless API —
- * no fake data. Pulls `provider_list`, then `game_list` per provider,
- * and writes the actual catalogue into your DB.
+ * Seeds Provider + Game rows with LOCAL fake data — no NexusGGR API calls,
+ * no network (except image URLs the browser fetches), no IP whitelist needed.
  *
- * Selection: MINI games get priority. All MINI games found are kept,
- * then the rest of the 100-game budget is filled from SLOT, LIVE,
- * FISH, SPORTSBOOK, LOTTERY (in that order) until TARGET_TOTAL is hit
- * or the catalogue runs out.
+ * Distribution across the 100 games (MINI prioritized):
+ *   MINI        50
+ *   SLOT        25
+ *   LIVE        13
+ *   FISH        10
+ *   SPORTSBOOK   1   (single row, gameCode "" — whole product per schema note)
+ *   LOTTERY      1   (single row, gameCode "" — whole product per schema note)
+ *   -------------------
+ *   TOTAL      100
  *
- * NOTE: adjust the `getNexusGGR` import path below to wherever your
- * nexusggr.ts singleton actually lives in this project (it sits next
- * to client.ts/env.ts/index.ts in your uploaded files — e.g.
- * "@/lib/nexusggr/nexusggr" or wherever that folder is).
+ * Images:
+ *   By default uses https://picsum.photos/seed/<slug>/<w>/<h> — real photos,
+ *   deterministic per game code (re-running the seed will NOT shuffle images).
+ *
+ *   To point at your own CDN instead, set GAME_IMAGE_BASE, e.g.:
+ *     GAME_IMAGE_BASE=https://cdn.yourdomain.com/games npx tsx prisma/seed.ts
+ *   URLs become: <GAME_IMAGE_BASE>/<gamecode lower>/portrait.jpg
  *
  * Run with: npx tsx prisma/seed.ts
  */
@@ -20,8 +27,6 @@
 import "dotenv/config";
 import { PrismaClient, ProviderType } from "@/generated/prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
-import { getNexusGGR } from "@/lib/nexusggr/nexusggr"; // <-- adjust path if different
-import type { GameV1, Provider as NexusProvider } from "@/lib/nexusggr/types"; // <-- same here
 
 const adapter = new PrismaPg({
   connectionString: process.env.DATABASE_URL!,
@@ -37,172 +42,258 @@ const prisma =
     adapter,
   });
 
-const nexus = getNexusGGR();
+// ---------------------------------------------------------------------------
+// Image URL helper
+// ---------------------------------------------------------------------------
+// If GAME_IMAGE_BASE is set, use it as a CDN root:
+//   https://cdn.yourdomain.com/games/<slug>/portrait.jpg
+// Otherwise fall back to picsum.photos — deterministic per slug so the same
+// game always gets the same photo across re-seeds.
+//
+// picsum.photos supports /seed/<anything> for stable output:
+//   https://picsum.photos/seed/aviator_001-portrait/400/600
+// ---------------------------------------------------------------------------
 
-const TARGET_TOTAL = 100;
-// Order in which non-MINI types are drawn once MINI is exhausted.
-const FILL_ORDER: ProviderType[] = [
-  ProviderType.SLOT,
-  ProviderType.LIVE,
-  ProviderType.FISH,
-  ProviderType.SPORTSBOOK,
-  ProviderType.LOTTERY,
+const IMAGE_BASE = process.env.GAME_IMAGE_BASE;
+
+function imageUrl(
+  slug: string,
+  variant: "portrait" | "landscape",
+): string {
+  const folder = (slug || "default").toLowerCase();
+
+  if (IMAGE_BASE) {
+    return `${IMAGE_BASE.replace(/\/+$/, "")}/${folder}/${variant}.jpg`;
+  }
+
+  const [w, h] = variant === "portrait" ? [400, 600] : [800, 400];
+  return `https://picsum.photos/seed/${folder}-${variant}/${w}/${h}`;
+}
+
+// ---------------------------------------------------------------------------
+// RNG helpers
+// ---------------------------------------------------------------------------
+
+function pick<T>(arr: T[]): T {
+  return arr[Math.floor(Math.random() * arr.length)];
+}
+
+function slugify(name: string, suffix: number): string {
+  return (
+    name
+      .toUpperCase()
+      .replace(/[^A-Z0-9]+/g, "_")
+      .replace(/^_+|_+$/g, "") +
+    "_" +
+    String(suffix).padStart(3, "0")
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Providers — a handful per type, matching Provider.code/name/type
+// ---------------------------------------------------------------------------
+
+const PROVIDERS: { code: string; name: string; type: ProviderType }[] = [
+  { code: "SPRIBE", name: "Spribe", type: ProviderType.MINI },
+  { code: "JILI_MINI", name: "JILI Mini Games", type: ProviderType.MINI },
+  { code: "KINGMAKER", name: "KingMaker", type: ProviderType.MINI },
+  { code: "PRAGMATIC", name: "Pragmatic Play", type: ProviderType.SLOT },
+  { code: "PGSOFT", name: "PG Soft", type: ProviderType.SLOT },
+  { code: "JILI_SLOT", name: "JILI Slots", type: ProviderType.SLOT },
+  { code: "EVOLUTION", name: "Evolution Gaming", type: ProviderType.LIVE },
+  { code: "SEXYBCRT", name: "SexyBaccarat", type: ProviderType.LIVE },
+  { code: "JILI_FISH", name: "JILI Fish", type: ProviderType.FISH },
+  { code: "CQ9_FISH", name: "CQ9 Fish", type: ProviderType.FISH },
+  { code: "SABA_SPORTS", name: "SABA Sports", type: ProviderType.SPORTSBOOK },
+  { code: "KENO_LOTTO", name: "Keno Lottery", type: ProviderType.LOTTERY },
 ];
 
 // ---------------------------------------------------------------------------
-// Helpers
+// Name banks per game type
 // ---------------------------------------------------------------------------
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const MINI_NAMES = [
+  "Aviator",
+  "Mines",
+  "Plinko",
+  "Dice Duel",
+  "Crash Rocket",
+  "Keno Blast",
+  "Coin Flip",
+  "Hi-Lo",
+  "Limbo",
+  "Wheel of Fortune",
+  "Goal",
+  "Penalty Shootout",
+  "Balloon Rise",
+  "Cricket War",
+  "Hotline",
+  "Mini Roulette",
+  "Tower Climb",
+  "Rocket Dash",
+  "Lucky Jet",
+  "Spaceman",
+  "Big Bass Bonanza Mini",
+  "Cash or Crash",
+  "Diamond Drop",
+  "Zeppelin",
+  "Chicken Road",
+  "Fortune Wheel",
+  "Jet X",
+  "Rocketman",
+  "Dragon Tower",
+  "Treasure Mine",
+];
 
-function shuffle<T>(arr: T[]): T[] {
-  const copy = [...arr];
-  for (let i = copy.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [copy[i], copy[j]] = [copy[j], copy[i]];
-  }
-  return copy;
-}
+const SLOT_NAMES = [
+  "Dragon's Fortune",
+  "Golden Egypt",
+  "Wild Safari",
+  "Book of Myth",
+  "Fire Phoenix",
+  "Panda Gold",
+  "Buffalo Thunder",
+  "Pirate Treasure",
+  "Mystic Forest",
+  "Aztec Gems Deluxe",
+  "Lucky Lotus",
+  "Zeus Rising",
+  "Samurai Strike",
+  "Candy Rush Megaways",
+  "Jungle King",
+  "Starlight Princess",
+  "Money Train Express",
+  "Great Rhino Deluxe",
+  "Sweet Bonanza",
+  "Wolf Gold",
+  "Fortune Tiger",
+  "Fortune Ox",
+  "Ganesha Fortune",
+  "Phoenix Rises",
+];
 
-/** Maps the Nexus provider "type" string onto your Provider.type enum. */
-function mapProviderType(type: string): ProviderType | null {
-  switch (type) {
-    case "slot":
-      return ProviderType.SLOT;
-    case "live":
-      return ProviderType.LIVE;
-    case "SB":
-      return ProviderType.SPORTSBOOK;
-    case "MN":
-      return ProviderType.MINI;
-    case "FH":
-      return ProviderType.FISH;
-    case "lottery":
-    case "LOTTERY":
-      return ProviderType.LOTTERY;
-    default: {
-      // Fallback: accept an already-uppercased enum value, e.g. "SLOT"/"LIVE".
-      const upper = type.toUpperCase();
-      if ((Object.values(ProviderType) as string[]).includes(upper)) {
-        return upper as ProviderType;
-      }
-      return null;
-    }
-  }
-}
+const LIVE_NAMES = [
+  "Lightning Roulette",
+  "Blackjack VIP",
+  "Baccarat Squeeze",
+  "Dragon Tiger",
+  "Andar Bahar",
+  "Teen Patti Live",
+  "Speed Baccarat",
+  "Crazy Time",
+  "Monopoly Live",
+  "Sic Bo Live",
+  "Mega Wheel",
+  "Dream Catcher",
+  "Lightning Dice",
+];
 
-interface PooledGame {
+const FISH_NAMES = [
+  "Ocean King Deluxe",
+  "Dragon Fury Fish",
+  "Fish Hunter Legend",
+  "Royal Fishing",
+  "Mega Fishing",
+  "Bombing Fishing",
+  "Jackpot Fishing",
+  "Golden Fishing",
+  "Dinosaur Fish Hunter",
+  "Happy Fishing",
+];
+
+// ---------------------------------------------------------------------------
+// Build the 100 games
+// ---------------------------------------------------------------------------
+
+interface SeedGame {
   providerCode: string;
-  providerType: ProviderType;
   gameCode: string;
   name: string;
-  banner: string | null;
-  bannerLandscape: string | null;
+  banner: string;
+  bannerLandscape: string;
   betLevels: Record<string, number> | null;
 }
 
-// ---------------------------------------------------------------------------
-// Main
-// ---------------------------------------------------------------------------
+function buildGames(
+  names: string[],
+  count: number,
+  providerCodes: string[],
+  withBetLevels: boolean,
+): SeedGame[] {
+  const games: SeedGame[] = [];
+  for (let i = 0; i < count; i++) {
+    const name = pick(names);
+    const providerCode = pick(providerCodes);
+    const gameCode = slugify(name, i + 1);
+    games.push({
+      providerCode,
+      gameCode,
+      name,
+      banner: imageUrl(gameCode, "portrait"),
+      bannerLandscape: imageUrl(gameCode, "landscape"),
+      betLevels: withBetLevels
+        ? { "1": 0.1, "2": 0.25, "3": 0.5, "4": 1, "5": 2, "6": 5, "7": 10 }
+        : null,
+    });
+  }
+  return games;
+}
 
 async function main() {
-  console.log("Fetching provider_list from NexusGGR...");
-  const providerRes = await nexus.providerList();
-  const providers = providerRes.providers ?? [];
-
-  if (providers.length === 0) {
-    console.warn("provider_list returned no providers — nothing to seed.");
-    return;
-  }
-
-  console.log(`Got ${providers.length} providers. Upserting Provider rows...`);
+  console.log("Seeding providers (local fake data, no API calls)...");
 
   const providerIdByCode = new Map<string, string>();
-  const providerTypeByCode = new Map<string, ProviderType>();
 
-  for (const p of providers as NexusProvider[]) {
-    const mappedType = mapProviderType(p.type);
-    if (!mappedType) {
-      console.warn(`Skipping provider ${p.code} — unrecognized type "${p.type}"`);
-      continue;
-    }
-
+  for (const p of PROVIDERS) {
     const row = await prisma.provider.upsert({
       where: { code: p.code },
-      update: {
-        name: p.name,
-        type: mappedType,
-        isOnline: p.status === 1,
-      },
+      update: { name: p.name, type: p.type },
       create: {
         code: p.code,
         name: p.name,
-        type: mappedType,
-        isOnline: p.status === 1,
+        type: p.type,
+        isOnline: true,
       },
     });
-
     providerIdByCode.set(p.code, row.id);
-    providerTypeByCode.set(p.code, mappedType);
   }
 
-  console.log("Fetching game_list per provider (1 req/sec, sequential)...");
+  console.log("Building game list (MINI prioritized)...");
 
-  const pool: PooledGame[] = [];
+  const allGames: SeedGame[] = [
+    ...buildGames(MINI_NAMES, 50, ["SPRIBE", "JILI_MINI", "KINGMAKER"], false),
+    ...buildGames(SLOT_NAMES, 25, ["PRAGMATIC", "PGSOFT", "JILI_SLOT"], true),
+    ...buildGames(LIVE_NAMES, 13, ["EVOLUTION", "SEXYBCRT"], false),
+    ...buildGames(FISH_NAMES, 10, ["JILI_FISH", "CQ9_FISH"], false),
+    // SPORTSBOOK / LOTTERY: one row each, empty gameCode stands in for the
+    // whole product (per the schema's comment on Game).
+    {
+      providerCode: "SABA_SPORTS",
+      gameCode: "",
+      name: "SABA Sportsbook",
+      banner: imageUrl("saba_sports", "portrait"),
+      bannerLandscape: imageUrl("saba_sports", "landscape"),
+      betLevels: null,
+    },
+    {
+      providerCode: "KENO_LOTTO",
+      gameCode: "",
+      name: "Keno Lottery",
+      banner: imageUrl("keno_lotto", "portrait"),
+      bannerLandscape: imageUrl("keno_lotto", "landscape"),
+      betLevels: null,
+    },
+  ];
 
-  for (const code of providerIdByCode.keys()) {
-    const providerType = providerTypeByCode.get(code)!;
-    try {
-      const res = await nexus.gameList(code);
-      const games = (res.games ?? []) as GameV1[];
+  console.log(`Seeding ${allGames.length} games...`);
 
-      for (const g of games) {
-        pool.push({
-          providerCode: code,
-          providerType,
-          gameCode: g.game_code,
-          name: g.game_name,
-          banner: g.banners?.portrait ?? g.banner ?? null,
-          bannerLandscape: g.banners?.landscape ?? null,
-          betLevels: g.bet_levels ?? null,
-        });
-      }
-
-      console.log(`  ${code}: ${games.length} games`);
-    } catch (err) {
-      // e.g. 7770407 provider disabled / doesn't support game_list — skip and move on.
-      console.warn(`  ${code}: game_list failed — ${err instanceof Error ? err.message : String(err)}`);
-    }
-
-    // Respect the documented 1 req/sec rate limit on game_list.
-    await sleep(1100);
-  }
-
-  console.log(`Pool built: ${pool.length} games across all providers.`);
-
-  // -- Selection: MINI gets priority, then fill the remaining budget -------
-
-  const miniGames = shuffle(pool.filter((g) => g.providerType === ProviderType.MINI));
-  const selected: PooledGame[] = miniGames.slice(0, TARGET_TOTAL);
-
-  for (const type of FILL_ORDER) {
-    if (selected.length >= TARGET_TOTAL) break;
-    const remaining = TARGET_TOTAL - selected.length;
-    const bucket = shuffle(pool.filter((g) => g.providerType === type));
-    selected.push(...bucket.slice(0, remaining));
-  }
-
-  console.log(
-    `Selected ${selected.length}/${TARGET_TOTAL} games ` +
-    `(${miniGames.length} MINI available, ${Math.min(miniGames.length, TARGET_TOTAL)} used).`,
-  );
-
-  // -- Write Game rows -------------------------------------------------------
-
-  let written = 0;
-  for (const g of selected) {
+  let created = 0;
+  for (const g of allGames) {
     const providerId = providerIdByCode.get(g.providerCode);
-    if (!providerId) continue;
+    if (!providerId) {
+      console.warn(`Skipping ${g.name} — unknown provider ${g.providerCode}`);
+      continue;
+    }
 
     await prisma.game.upsert({
       where: {
@@ -216,7 +307,7 @@ async function main() {
         banner: g.banner,
         bannerLandscape: g.bannerLandscape,
         betLevels: g.betLevels ?? undefined,
-        isOnline: true,
+        // isOnline intentionally NOT updated on re-seed — preserves current state
       },
       create: {
         providerId,
@@ -225,13 +316,15 @@ async function main() {
         banner: g.banner,
         bannerLandscape: g.bannerLandscape,
         betLevels: g.betLevels ?? undefined,
-        isOnline: true,
+        isOnline: Math.random() > 0.05, // ~95% online on first insert
       },
     });
-    written++;
+    created++;
   }
 
-  console.log(`Done. Upserted ${written} games across ${providerIdByCode.size} providers.`);
+  console.log(
+    `Done. Upserted ${created} games across ${PROVIDERS.length} providers.`,
+  );
 }
 
 main()

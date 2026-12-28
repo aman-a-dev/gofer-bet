@@ -3,14 +3,11 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   /* config options here */
   reactCompiler: true,
+  // next.config.ts / next.config.js
   images: {
-    qualities: [75, 90],
     remotePatterns: [
-      {
-        protocol: "https",
-        hostname: "shop2topup.com",
-        pathname: "/api/public/img/**",
-      },
+      { protocol: "https", hostname: "picsum.photos" },
+      // or "placehold.co", or your CDN hostname
     ],
   },
 };
