@@ -50,7 +50,7 @@ export function GamesBrowser({ games, providers }: { games: GameCardData[]; prov
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Search games…"
           aria-label="Search games"
-          className="h-13 rounded-2xl border-white/10 bg-zinc-900/90 pr-11 pl-12 text-base text-zinc-100 placeholder:text-zinc-500"
+          className="h-13 rounded-2xl border-white/10 bg-background pr-11 pl-12 text-base text-zinc-100 placeholder:text-zinc-500"
         />
         {query && (
           <button type="button" onClick={() => setQuery("")} aria-label="Clear search" className="absolute top-1/2 right-3 -translate-y-1/2 rounded-full p-1.5 text-zinc-400 hover:text-yellow-400">

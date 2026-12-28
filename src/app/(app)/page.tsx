@@ -38,7 +38,7 @@ export default async function HomePage() {
 
   return (
     <main className="flex flex-col gap-6">
-      <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-yellow-400/20 bg-gradient-to-r from-yellow-400/10 via-zinc-950 to-zinc-950 px-4 py-3.5">
+      <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-yellow-400/20 bg-background px-4 py-3.5">
         <div className="min-w-0">
           <p className="flex items-center gap-1.5 text-[11px] font-bold tracking-wide text-yellow-400 uppercase"><IconShieldCheck className="size-3.5" /> Telebirr deposits · ETB only</p>
           <h1 className="mt-0.5 truncate font-heading text-lg font-black text-white">
