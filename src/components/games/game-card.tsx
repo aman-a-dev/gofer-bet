@@ -53,7 +53,7 @@ export function GameCard({ game, index = 0 }: { game: GameCardData; index?: numb
     </>
   );
 
-  const cls = cn("group block overflow-hidden rounded-xl border border-white/10 bg-zinc-950 shadow-sm transition hover:border-yellow-400/50 hover:shadow-md focus-visible:ring-2 focus-visible:ring-yellow-400 outline-none", !game.isOnline && "pointer-events-none opacity-60");
+  const cls = cn("group block overflow-hidden rounded-xl border border-white/10 bg-background shadow-sm transition hover:border-yellow-400/50 hover:shadow-md focus-visible:ring-2 focus-visible:ring-yellow-400 outline-none", !game.isOnline && "pointer-events-none opacity-60");
 
   const wrapped = (
     <motion.div initial={{ opacity: 0, y: 10 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, margin: "-20px" }} transition={{ duration: 0.35, delay: Math.min((index % 12) * 0.03, 0.3) }}>

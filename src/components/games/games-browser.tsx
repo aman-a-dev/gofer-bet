@@ -89,7 +89,7 @@ export function GamesBrowser({ games, providers }: { games: GameCardData[]; prov
       </div>
 
       {filtered.length === 0 ? (
-        <Empty className="border border-white/10 bg-zinc-950">
+        <Empty className="border border-white/10">
           <EmptyHeader>
             <EmptyMedia variant="icon"><IconDeviceGamepad2 /></EmptyMedia>
             <EmptyTitle className="text-zinc-100">No games found</EmptyTitle>
