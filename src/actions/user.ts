@@ -88,10 +88,10 @@ export async function verifyDeposit(input: unknown): Promise<ActionResult<{ amou
       return fail(`Amount must be at least ${MIN_DEPOSIT_AMOUNT} Br. This receipt shows ${amount == null ? "no readable amount" : `${amount} Br`}.`);
     }
 
-    const paidAt = receiptDate(result.receipt as Record<string, unknown>);
-    if (paidAt && Date.now() - paidAt.getTime() > RECEIPT_MAX_AGE_MINUTES * 60_000) {
-      return fail(`This receipt is older than ${RECEIPT_MAX_AGE_MINUTES} minutes. Please make a new transfer and paste its SMS.`);
-    }
+    // const paidAt = receiptDate(result.receipt as Record<string, unknown>);
+    // if (paidAt && Date.now() - paidAt.getTime() > RECEIPT_MAX_AGE_MINUTES * 60_000) {
+    //   return fail(`This receipt is older than ${RECEIPT_MAX_AGE_MINUTES} minutes. Please make a new transfer and paste its SMS.`);
+    // }
 
     const credited = await prisma.$transaction(async (tx) => {
       const dep = await tx.deposit.create({
