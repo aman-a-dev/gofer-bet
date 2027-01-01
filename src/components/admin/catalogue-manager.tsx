@@ -10,8 +10,8 @@ import { Spinner } from "@/components/ui/spinner";
 import { syncCatalogue, setGameOnline, setProviderOnline } from "@/actions/admin";
 import { toast } from "@/components/ui/toast";
 
-export interface AdminGameRow { id: string; name: string; gameCode: string; banner: string | null; isOnline: boolean; providerCode: string; providerName: string; }
-export interface AdminProviderRow { id: string; code: string; name: string; type: string; isOnline: boolean; gameCount: number; }
+export interface AdminGameRow { id: string; name: string; csaGameId: string; banner: string | null; isOnline: boolean; providerCode: string; providerName: string; }
+export interface AdminProviderRow { id: string; code: string; name: string; isOnline: boolean; gameCount: number; }
 
 export function CatalogueSyncButton() {
   const router = useRouter();
@@ -23,7 +23,7 @@ export function CatalogueSyncButton() {
     if (res.ok) { toast.add({ title: "Catalogue synced", description: `${res.data.providers} providers · ${res.data.games} games.`, type: "success" }); router.refresh(); }
     else toast.add({ title: res.error, type: "error" });
   }
-  return <Button onClick={sync} disabled={busy}>{busy ? <Spinner className="mr-2 size-4" /> : <IconRefresh className="mr-2 size-4" />}Sync from NexusGGR</Button>;
+  return <Button onClick={sync} disabled={busy}>{busy ? <Spinner className="mr-2 size-4" /> : <IconRefresh className="mr-2 size-4" />}Sync from CSA</Button>;
 }
 
 export function GameOnlineToggle({ game }: { game: AdminGameRow }) {
@@ -52,6 +52,6 @@ export function ProviderOnlineToggle({ provider }: { provider: AdminProviderRow 
   return <Switch checked={on} onCheckedChange={toggle} aria-label={`Toggle ${provider.name}`} />;
 }
 
-export function ProviderTypeBadge({ type }: { type: string }) {
-  return <Badge variant="secondary">{type}</Badge>;
+export function ProviderTypeBadge({ category }: { category: string }) {
+  return <Badge variant="secondary">{category}</Badge>;
 }

@@ -5,10 +5,11 @@ import { z } from "zod";
 import prisma from "@/lib/prisma";
 import { Prisma } from "@/generated/prisma/client";
 import { requireUser, serializeUser } from "@/lib/session";
-import { linkset, extractReceiptUrl, normalizeEtPhone, type VerifyResponse } from "@/lib/linkset";
+import { linkset, extractReceiptUrl, type VerifyResponse } from "@/lib/linkset";
 import { ACTIVE_PAYMENT_METHOD, MIN_DEPOSIT_AMOUNT, MIN_WITHDRAWAL_AMOUNT, RECEIPT_MAX_AGE_MINUTES, type PaymentProviderKey } from "@/lib/constants";
 import { toNumber } from "@/lib/utils";
-import { NexusGGR } from "@/lib/nexusggr/nexusggr";
+import { getCsa, csaEnv, CsaApiError, csaPlayerIdFor } from "@/lib/csa";
+import { normalizeEtPhone } from "@/lib/linkset";
 import { randomUUID } from "node:crypto";
 
 export type ActionResult<T = unknown> = { ok: true; data: T } | { ok: false; error: string };
@@ -173,39 +174,99 @@ export async function cancelWithdrawal(id: string): Promise<ActionResult<{ balan
   }
 }
 
-export async function launchGame(providerCode: string, gameCode: string): Promise<ActionResult<{ launchUrl: string; userToken: string }>> {
+function csaErrorMessage(e: unknown): string {
+  if (e instanceof CsaApiError) {
+    switch (e.code) {
+      case "INSUFFICIENT_CREDIT": return "Games are temporarily unavailable. Please try again later.";
+      case "GAME_NOT_FOUND": return "That game is no longer available.";
+      case "GAME_NOT_AVAILABLE_IN_COUNTRY": return "That game is not available in your country.";
+      case "PLAYER_CONTACT_REQUIRED": return "Please contact support to finish setting up your player account.";
+      case "CURRENCY_NOT_ENABLED":
+      case "CURRENCY_NOT_SUPPORTED_BY_GAME": return "That game cannot be played in ETB right now.";
+      case "AUTH_MISSING": case "AUTH_INVALID": case "AUTH_EXPIRED": return "Game provider is not configured. Please contact support.";
+      case "RATE_LIMITED": return "Too many launches — please wait a moment and try again.";
+      default: return "That game could not be launched right now. Please try again.";
+    }
+  }
+  return "That game could not be launched right now. Please try again.";
+}
+
+/**
+ * Launch a CSA game (POST /v1/sessions). Ensures the CSA player exists
+ * (POST /v1/players, player_id = User.id, currency fixed ETB, real
+ * email + international phone from the Telegram profile), then opens a
+ * real-money session with country=ET + device from the UA. Demo games
+ * use POST /v1/demo when demo=true is requested.
+ */
+export async function launchGame(
+  csaGameId: string,
+  opts?: { demo?: boolean; device?: "desktop" | "mobile" },
+): Promise<ActionResult<{ launchUrl: string; sessionId: string | null }>> {
   try {
     const user = await requireUser();
-    const origin = process.env.NEXT_PUBLIC_APP_URL ?? "";
-    const lobbyUrl = origin ? `${origin.replace(/\/$/, "")}/` : undefined;
-
-    const res = await NexusGGR.gameLaunch({
-      user_code: user.id,
-      provider_code: providerCode,
-      game_code: gameCode || undefined,
-      lang: "en",
-      lobby_url: lobbyUrl,
+    const env = csaEnv();
+    const csa = getCsa();
+    const game = await prisma.game.findUnique({
+      where: { csaGameId },
+      include: { provider: { select: { isOnline: true } } },
     });
+    if (!game || !game.isOnline || !game.provider.isOnline) return fail("That game is not available right now.");
+    if (opts?.demo && !game.demo) return fail("Demo is not available for that game.");
 
-    const launchUrl = res.launch_url;
-    const userToken = res.token ?? res.fc_code ?? "";
-    if (!launchUrl) return fail("That game could not be launched right now. Please try again.");
+    const origin = (process.env.NEXT_PUBLIC_APP_URL ?? "").replace(/\/$/, "");
+    const returnUrl = origin ? `${origin}/` : undefined;
+    const playerId = csaPlayerIdFor(user.id);
+    const device = opts?.device ?? "desktop";
+
+    if (!opts?.demo && !user.csaCreatedAt) {
+      const phone = user.telegramPhoneNumber ? normalizeEtPhone(user.telegramPhoneNumber) : null;
+      const phoneIntl = phone ? (phone.startsWith("+") ? phone : `+251${phone.replace(/^\+?251/, "")}`) : undefined;
+      await csa.createPlayer({
+        player_id: playerId,
+        currency: env.currency,
+        email: user.email,
+        phone: phoneIntl,
+        country: env.country,
+        first_name: user.name.split(" ")[0] || undefined,
+        last_name: user.name.split(" ").slice(1).join(" ") || undefined,
+      });
+      await prisma.user.update({
+        where: { id: user.id },
+        data: { csaPlayerId: playerId, csaCurrency: env.currency, csaCreatedAt: new Date() },
+      });
+    }
+
+    const res = opts?.demo
+      ? await csa.createDemoSession({ player_id: playerId, game_id: csaGameId, currency: env.currency, country: env.country, lang: "en", device, return_url: returnUrl })
+      : await csa.createSession({
+          player_id: playerId,
+          game_id: csaGameId,
+          currency: env.currency,
+          email: user.email,
+          phone: user.telegramPhoneNumber ? normalizeEtPhone(user.telegramPhoneNumber) ?? undefined : undefined,
+          country: env.country,
+          lang: "en",
+          device,
+          return_url: returnUrl,
+        });
+
+    if (!res.launch_url) return fail("That game could not be launched right now. Please try again.");
 
     await prisma.gameSession.create({
       data: {
         userId: user.id,
-        providerCode,
-        gameCode: gameCode || null,
-        userToken: userToken || `launch-${Date.now()}`,
-        launchUrl,
-        fcCode: res.fc_code ?? null,
-        lobbyUrl: lobbyUrl ?? null,
+        gameId: game.id,
+        csaSessionId: res.session_id ?? null,
+        csaGameId,
+        playerId,
+        currency: res.currency ?? env.currency,
+        demo: !!opts?.demo,
+        launchUrl: res.launch_url,
       },
     });
-
-    return { ok: true, data: { launchUrl, userToken } };
+    return { ok: true, data: { launchUrl: res.launch_url, sessionId: res.session_id ?? null } };
   } catch (e) {
-    return fail(e instanceof Error ? e.message : "Could not launch that game.");
+    return fail(csaErrorMessage(e));
   }
 }
 
@@ -222,6 +283,6 @@ export async function getMyProfile() {
     deposits: deposits.map((d) => ({ id: d.id, amount: toNumber(d.amount), provider: d.provider, createdAt: d.createdAt.toISOString() })),
     withdrawals: withdrawals.map((w) => ({ id: w.id, amount: toNumber(w.amount), payoutMethod: w.payoutMethod, payoutAccount: w.payoutAccount, payoutName: w.payoutName, status: w.status, createdAt: w.createdAt.toISOString() })),
     sessions: sessions.map((s) => ({ id: s.id, ipAddress: s.ipAddress, userAgent: s.userAgent, createdAt: s.createdAt.toISOString(), expiresAt: s.expiresAt.toISOString() })),
-    gameSessions: gameSessions.map((g) => ({ id: g.id, providerCode: g.providerCode, gameCode: g.gameCode, createdAt: g.createdAt.toISOString() })),
+    gameSessions: gameSessions.map((g) => ({ id: g.id, csaGameId: g.csaGameId, csaSessionId: g.csaSessionId, demo: g.demo, createdAt: g.createdAt.toISOString() })),
   };
 }

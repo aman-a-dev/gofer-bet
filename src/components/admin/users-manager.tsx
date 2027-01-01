@@ -193,7 +193,7 @@ export function UsersManager({ initial }: { initial: Row[] }) {
                   {detail.gameTransactions.length === 0 ? <Empty><EmptyHeader><EmptyTitle>No game transactions</EmptyTitle></EmptyHeader></Empty> : (
                     <div className="overflow-x-auto rounded-xl border"><Table>
                       <TableHeader><TableRow><TableHead>Game</TableHead><TableHead>Type</TableHead><TableHead>Bet / Win</TableHead><TableHead>Date</TableHead></TableRow></TableHeader>
-                      <TableBody>{detail.gameTransactions.map((g) => <TableRow key={g.id}><TableCell>{g.providerCode} · {g.gameCode}</TableCell><TableCell><Badge variant="outline">{g.txnType}</Badge></TableCell><TableCell className="whitespace-nowrap tabular-nums">bet {formatETB(g.betMoney)} · win {formatETB(g.winMoney)}</TableCell><TableCell className="whitespace-nowrap text-muted-foreground">{formatDateTime(g.createdAt)}</TableCell></TableRow>)}</TableBody>
+                      <TableBody>{detail.gameTransactions.map((g) => <TableRow key={g.id}><TableCell>{g.csaGameId ?? "—"}</TableCell><TableCell><Badge variant="outline">{g.type}</Badge></TableCell><TableCell className="whitespace-nowrap tabular-nums">bet {formatETB(g.betMoney)} · win {formatETB(g.winMoney)}</TableCell><TableCell className="whitespace-nowrap text-muted-foreground">{formatDateTime(g.createdAt)}</TableCell></TableRow>)}</TableBody>
                     </Table></div>)}
                 </TabsContent>
                 <TabsContent value="sessions">

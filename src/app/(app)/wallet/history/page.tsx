@@ -13,18 +13,23 @@ export default async function HistoryPage() {
   const [deposits, withdrawals, txns] = await Promise.all([
     prisma.deposit.findMany({ where: { userId: user.id }, orderBy: { createdAt: "desc" }, take: 100 }),
     prisma.withdrawal.findMany({ where: { userId: user.id }, orderBy: { createdAt: "desc" }, take: 100 }),
-    prisma.gameTransaction.findMany({ where: { userId: user.id }, orderBy: { createdAt: "desc" }, take: 200 }),
+    prisma.gameTransaction.findMany({ where: { userId: user.id }, orderBy: { createdAt: "desc" }, take: 200, include: { game: { select: { name: true } } } }),
   ]);
 
   const items: HistoryItem[] = [
     ...deposits.map((d) => ({ id: `d-${d.id}`, kind: "deposit" as const, label: `Deposit · ${d.provider}`, sub: "Telebirr receipt verified", amount: toNumber(d.amount), date: d.createdAt.toISOString() })),
     ...withdrawals.map((w) => ({ id: `w-${w.id}`, kind: "withdrawal" as const, label: `Withdrawal · ${w.payoutMethod}`, sub: `${w.payoutName ?? ""} ${w.payoutAccount}`.trim(), amount: -toNumber(w.amount), status: w.status, date: w.createdAt.toISOString() })),
-    ...txns.flatMap((t) => {
-      const bet = toNumber(t.betMoney); const win = toNumber(t.winMoney);
-      const out: HistoryItem[] = [];
-      if (bet > 0) out.push({ id: `b-${t.id}`, kind: "bet", label: `Bet · ${t.providerCode}`, sub: t.gameCode, amount: -bet, date: t.createdAt.toISOString() });
-      if (win > 0) out.push({ id: `wn-${t.id}`, kind: "win", label: `Win · ${t.providerCode}`, sub: t.gameCode, amount: win, date: t.createdAt.toISOString() });
-      return out;
+    ...txns.map((t) => {
+      const isDebit = t.type === "debit";
+      const amt = toNumber(t.amount);
+      return {
+        id: t.id,
+        kind: (isDebit ? "bet" : "win") as "bet" | "win",
+        label: `${isDebit ? "Bet" : "Win"} · ${t.game?.name ?? t.csaGameId ?? "Game"}${t.rollback ? " (rollback)" : ""}`,
+        sub: t.reason ?? t.csaGameId ?? "",
+        amount: isDebit ? -amt : amt,
+        date: t.createdAt.toISOString(),
+      };
     }),
   ].sort((a, b) => +new Date(b.date) - +new Date(a.date));
 

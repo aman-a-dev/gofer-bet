@@ -13,19 +13,19 @@ export default async function AdminProvidersPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="font-heading text-xl font-bold">Providers</h1>
-          <p className="text-sm text-muted-foreground">NexusGGR providers mirrored locally. Turning one off hides all its games.</p>
+          <p className="text-sm text-muted-foreground">CSA studios mirrored locally. Turning one off hides all its games.</p>
         </div>
         <CatalogueSyncButton />
       </div>
       {providers.length === 0 ? (
-        <Empty className="border"><EmptyHeader><EmptyTitle>No providers synced</EmptyTitle><EmptyDescription>Run “Sync from NexusGGR” or seed demo providers.</EmptyDescription></EmptyHeader></Empty>
+        <Empty className="border"><EmptyHeader><EmptyTitle>No providers synced</EmptyTitle><EmptyDescription>Run “Sync from CSA” or seed demo providers.</EmptyDescription></EmptyHeader></Empty>
       ) : (
         <section className="overflow-hidden rounded-2xl border bg-card">
           <Table>
-            <TableCaption>{providers.length} providers synced from NexusGGR.</TableCaption>
+            <TableCaption>{providers.length} studios synced from CSA.</TableCaption>
             <TableHeader>
               <TableRow>
-                <TableHead>Provider</TableHead>
+                <TableHead>Studio</TableHead>
                 <TableHead>Type</TableHead>
                 <TableHead className="text-right">Games</TableHead>
                 <TableHead>Status</TableHead>
@@ -39,10 +39,10 @@ export default async function AdminProvidersPage() {
                     <p className="font-bold">{p.name}</p>
                     <p className="text-xs text-muted-foreground">{p.code}</p>
                   </TableCell>
-                  <TableCell><Badge variant="secondary">{p.type}</Badge></TableCell>
+                  <TableCell><Badge variant="secondary">{p.gameCount} in catalogue</Badge></TableCell>
                   <TableCell className="text-right font-bold tabular-nums">{p._count.games}</TableCell>
                   <TableCell><Badge variant={p.isOnline ? "default" : "destructive"}>{p.isOnline ? "Online" : "Maintenance"}</Badge></TableCell>
-                  <TableCell className="text-right"><ProviderOnlineToggle provider={{ id: p.id, code: p.code, name: p.name, type: p.type, isOnline: p.isOnline, gameCount: p._count.games }} /></TableCell>
+                  <TableCell className="text-right"><ProviderOnlineToggle provider={{ id: p.id, code: p.code, name: p.name, isOnline: p.isOnline, gameCount: p._count.games }} /></TableCell>
                 </TableRow>
               ))}
             </TableBody>

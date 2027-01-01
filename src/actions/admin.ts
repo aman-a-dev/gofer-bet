@@ -5,7 +5,8 @@ import { z } from "zod";
 import prisma from "@/lib/prisma";
 import { Prisma } from "@/generated/prisma/client";
 import { requireAdmin, serializeUser } from "@/lib/session";
-import { NexusGGR } from "@/lib/nexusggr/nexusggr";
+import { getCsa } from "@/lib/csa";
+import type { GameCategory } from "@/generated/prisma/enums";
 import { toNumber } from "@/lib/utils";
 import type { ActionResult } from "@/actions/user";
 
@@ -66,8 +67,8 @@ export async function getUserDetail(userId: string) {
     user: serializeUser(user),
     deposits: user.deposits.map((d) => ({ id: d.id, amount: toNumber(d.amount), provider: d.provider, referenceaUrl: d.referenceaUrl, creditedAt: d.creditedAt.toISOString(), createdAt: d.createdAt.toISOString() })),
     withdrawals: user.withdrawals.map((w) => ({ id: w.id, amount: toNumber(w.amount), payoutMethod: w.payoutMethod, payoutAccount: w.payoutAccount, payoutName: w.payoutName, status: w.status, reviewNote: w.reviewNote, paidAt: w.paidAt?.toISOString() ?? null, createdAt: w.createdAt.toISOString() })),
-    gameSessions: user.gameSessions.map((g) => ({ id: g.id, providerCode: g.providerCode, gameCode: g.gameCode, launchUrl: g.launchUrl, createdAt: g.createdAt.toISOString() })),
-    gameTransactions: user.gameTransactions.map((g) => ({ id: g.id, providerCode: g.providerCode, gameCode: g.gameCode, txnType: g.txnType, betMoney: toNumber(g.betMoney), winMoney: toNumber(g.winMoney), balanceBefore: toNumber(g.balanceBefore), balanceAfter: toNumber(g.balanceAfter), createdAt: g.createdAt.toISOString() })),
+    gameSessions: user.gameSessions.map((g) => ({ id: g.id, csaGameId: g.csaGameId, csaSessionId: g.csaSessionId, demo: g.demo, launchUrl: g.launchUrl, createdAt: g.createdAt.toISOString() })),
+    gameTransactions: user.gameTransactions.map((g) => ({ id: g.id, csaGameId: g.csaGameId, type: g.type, reason: g.reason, rollback: g.rollback, amount: toNumber(g.amount), betMoney: toNumber(g.betMoney), winMoney: toNumber(g.winMoney), balanceBefore: toNumber(g.balanceBefore), balanceAfter: toNumber(g.balanceAfter), createdAt: g.createdAt.toISOString() })),
     sessions: user.sessions.map((s) => ({ id: s.id, ipAddress: s.ipAddress, userAgent: s.userAgent, createdAt: s.createdAt.toISOString(), expiresAt: s.expiresAt.toISOString() })),
   };
 }
@@ -177,44 +178,68 @@ export async function listTransactions() {
   await requireAdmin();
   const rows = await prisma.gameTransaction.findMany({ orderBy: { createdAt: "desc" }, take: 150, include: { user: { select: { id: true, name: true, email: true } } } });
   return rows.map((g) => ({
-    id: g.id, providerCode: g.providerCode, gameCode: g.gameCode, gameType: g.gameType, txnType: g.txnType,
+    id: g.id, csaGameId: g.csaGameId, type: g.type, reason: g.reason, rollback: g.rollback,
+    amount: toNumber(g.amount),
     betMoney: toNumber(g.betMoney), winMoney: toNumber(g.winMoney), balanceBefore: toNumber(g.balanceBefore), balanceAfter: toNumber(g.balanceAfter),
     createdAt: g.createdAt.toISOString(), user: g.user,
   }));
 }
 
+const CSA_CATEGORY_MAP: Record<string, GameCategory> = {
+  slots: "SLOTS", live: "LIVE", crash: "CRASH", table: "TABLE", instant: "INSTANT",
+  bingo: "BINGO", keno: "KENO", fishing: "FISHING", virtual: "VIRTUAL",
+  sportsbook: "SPORTSBOOK", other: "OTHER",
+};
+
+/**
+ * Sync the CSA catalogue: GET /v1/studios -> Provider rows, then
+ * GET /v1/games -> Game rows keyed by CSA game_id (csaGameId).
+ */
 export async function syncCatalogue(): Promise<ActionResult<{ providers: number; games: number }>> {
   try {
     await requireAdmin();
-    const typeMap: Record<string, string> = { slot: "SLOT", live: "LIVE", SB: "SPORTSBOOK", MN: "MINI", FH: "FISH" };
-    const res = await NexusGGR.providerList();
-    let gameCount = 0;
-    for (const p of res.providers ?? []) {
-      const type = (typeMap[p.type] ?? "SLOT") as never;
-      const provider = await prisma.provider.upsert({
-        where: { code: p.code },
-        update: { name: p.name, type, isOnline: p.status === 1 },
-        create: { code: p.code, name: p.name, type, isOnline: p.status === 1 },
+    const csa = getCsa();
+    const [studiosRes, gamesRes] = await Promise.all([csa.studios(), csa.games()]);
+    const providerIdByCode = new Map<string, string>();
+    for (const st of studiosRes.studios ?? []) {
+      const row = await prisma.provider.upsert({
+        where: { code: st.studio },
+        update: { name: st.name, logo: st.logo ?? null, gameCount: st.games ?? 0 },
+        create: { code: st.studio, name: st.name, logo: st.logo ?? null, gameCount: st.games ?? 0 },
       });
-      try {
-        const gamesRes = await NexusGGR.gameListV2(p.code).catch(() => NexusGGR.gameList(p.code));
-        for (const g of gamesRes.games ?? []) {
-          const name = typeof g.game_name === "string" ? g.game_name : (g.game_name?.en ?? Object.values(g.game_name)[0] ?? g.game_code);
-          const banners = (g as { banners?: { portrait?: string; landscape?: string } }).banners;
-          await prisma.game.upsert({
-            where: { providerId_gameCode: { providerId: provider.id, gameCode: g.game_code } },
-            update: { name, banner: banners?.portrait ?? g.banner ?? null, bannerLandscape: banners?.landscape ?? null, isOnline: g.status === 1, betLevels: g.bet_levels as never },
-            create: { providerId: provider.id, gameCode: g.game_code, name, banner: banners?.portrait ?? g.banner ?? null, bannerLandscape: banners?.landscape ?? null, isOnline: g.status === 1, betLevels: g.bet_levels as never },
-          });
-          gameCount++;
-        }
-      } catch { /* provider without a catalogue entry — lobby only */ }
+      providerIdByCode.set(st.studio, row.id);
+    }
+    let gameCount = 0;
+    for (const g of gamesRes.games ?? []) {
+      const providerId = providerIdByCode.get(g.studio);
+      if (!providerId) continue;
+      const data = {
+        providerId,
+        name: g.name,
+        category: (CSA_CATEGORY_MAP[(g.category ?? "").toLowerCase()] ?? "OTHER") as GameCategory,
+        banner: g.images?.portrait ?? g.images?.landscape ?? null,
+        bannerLandscape: g.images?.landscape ?? null,
+        bannerSquare: g.images?.square ?? null,
+        mobile: !!g.mobile,
+        demo: !!g.demo,
+        isNew: !!g.new,
+        featured: !!g.featured,
+      };
+      await prisma.game.upsert({
+        where: { csaGameId: g.game_id },
+        update: data,
+        create: { csaGameId: g.game_id, ...data },
+      });
+      gameCount++;
     }
     revalidatePath("/admin/games");
     revalidatePath("/admin/providers");
     revalidatePath("/");
-    return { ok: true, data: { providers: res.providers?.length ?? 0, games: gameCount } };
-  } catch (e) { return fail(e instanceof Error ? e.message : "Sync failed. Check NEXUS_AGENT_CODE / NEXUS_AGENT_TOKEN / NEXUS_API_ENDPOINT."); }
+    return { ok: true, data: { providers: studiosRes.studios?.length ?? 0, games: gameCount } };
+  } catch (e) {
+    console.error("[syncCatalogue]", e);
+    return fail("Sync failed. Check CSA_KEY_ID / CSA_SECRET in your environment.");
+  }
 }
 
 export async function setGameOnline(id: string, isOnline: boolean): Promise<ActionResult<{ isOnline: boolean }>> {

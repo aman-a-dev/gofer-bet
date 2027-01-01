@@ -3,6 +3,7 @@ import { prismaAdapter } from "better-auth/adapters/prisma";
 import prisma from "@/lib/prisma";
 import { telegram } from "better-auth-telegram";
 import { admin } from "better-auth/plugins"
+import { multiSession } from "better-auth/plugins"
 
 /**
  * Extract Telegram identity from OIDC claims (id_token).
@@ -28,6 +29,11 @@ export const auth = betterAuth({
   }),
   plugins: [
     admin(),
+    // Multi-session: keep several signed-in accounts on this device and
+    // switch between them with authClient.multiSession.setActive({...})
+    // instead of signing out + re-authorising in Telegram each time.
+    // Docs: https://better-auth.com/docs/plugins/multi-session
+    multiSession({ maximumSessions: 5 }),
     telegram({
       loginWidget: false,
       botToken: process.env.TELEGRAM_BOT_TOKEN,

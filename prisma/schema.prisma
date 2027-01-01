@@ -24,10 +24,16 @@ model User {
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
 
-  /// Live wallet balance. Authoritative for Nexus Seamless `user_balance`
-  /// and `transaction` site-endpoint responses — update it atomically
-  /// inside the same DB transaction that writes the GameTransaction row.
+  /// Live wallet balance. Authoritative for CSA wallet webhooks
+  /// (POST /csa/wallet: balance/debit/credit, integer ETB minor units) —
+  /// update it atomically inside the same DB transaction that writes
+  /// the GameTransaction row.
   balance       Decimal   @default(0) @db.Decimal(18, 2)
+  /// CSA player_id + currency are fixed at first creation. player_id is
+  /// our User.id (sanitised, <=64 chars); currency is ETB for Gofer Bet.
+  csaPlayerId   String?
+  csaCurrency   String?   @default("ETB")
+  csaCreatedAt  DateTime?
   /// "user" | "admin" — admins can review/pay Withdrawals.
   role String?
 	banned Boolean?
@@ -42,6 +48,7 @@ model User {
   withdrawalsReviewed Withdrawal[]          @relation("WithdrawalReviewer")
   gameSessions        GameSession[]
   gameTransactions    GameTransaction[]
+  csaRounds           CsaRound[]
 
   @@unique([email])
   @@map("user")
@@ -182,88 +189,116 @@ model Withdrawal {
 }
 
 // =====================================================================
-// Casino / Nexus Seamless integration
+// Casino / CSA (Casino Software Aggregator) integration
+// Docs: https://casinosoftwareaggregator.com/docs/
+//   GET  /v1/games      -> Game.csaGameId, category, images, mobile/demo/new/featured
+//   GET  /v1/studios    -> Provider.code (= studio), name, logo, game count
+//   GET  /v1/currencies -> ETB enabled; minor_units { ETB: 2 }
+//   POST /v1/players    -> User.csaPlayerId (= User.id) + csaCurrency (fixed)
+//   POST /v1/sessions   -> GameSession.csaSessionId + launchUrl
+//   POST /v1/demo       -> demo launch (no wallet calls)
+//   POST /csa/wallet    -> GameTransaction ledger (transaction_id idempotency)
+//   GET  /v1/players/{id}/rounds -> CsaRound mirror (history sync)
 // =====================================================================
 
-enum ProviderType {
+/// CSA normalised categories: slots, live, crash, table, instant, bingo,
+/// keno, fishing, virtual, sportsbook, other.
+enum GameCategory {
+  SLOTS
   LIVE
-  SLOT
+  CRASH
+  TABLE
+  INSTANT
+  BINGO
+  KENO
+  FISHING
+  VIRTUAL
   SPORTSBOOK
-  MINI
-  FISH
-  LOTTERY
+  OTHER
 }
 
-/// Mirrors `provider_list`.
+/// Mirrors CSA `GET /v1/studios` ({studio, name, logo, games}).
 model Provider {
-  id        String        @id @default(cuid())
-  code      String        @unique // e.g. "PRAGMATIC", "EVOLUTION", "SPORTSBOOK"
+  id        String   @id @default(cuid())
+  /// CSA studio code, e.g. "pragmaticplay".
+  code      String   @unique
   name      String
-  type      ProviderType
-  isOnline  Boolean       @default(true) // false = Maintenance
+  logo      String?
+  /// Studio game count as reported by CSA at last sync.
+  gameCount Int      @default(0)
+  isOnline  Boolean  @default(true)
 
   games     Game[]
-  createdAt DateTime      @default(now())
-  updatedAt DateTime      @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   @@map("provider")
 }
 
-/// Mirrors `game_list` / `game_list_v2`. SPORTSBOOK/LOTTERY get one row
-/// each with gameCode "" standing in for the whole product.
+/// Mirrors CSA `GET /v1/games`. Launch with `csaGameId` via POST /v1/sessions.
 model Game {
-  id              String   @id @default(cuid())
-  providerId      String
-  provider        Provider @relation(fields: [providerId], references: [id], onDelete: Cascade)
+  id             String       @id @default(cuid())
+  providerId     String
+  provider       Provider     @relation(fields: [providerId], references: [id], onDelete: Cascade)
 
-  gameCode        String
-  name            String
-  banner          String?
+  /// CSA `game_id`, e.g. "x6046f4988155b46". Unique per game.
+  csaGameId      String       @unique
+  name           String
+  category       GameCategory @default(SLOTS)
+  /// CSA images: portrait (cards), landscape, square.
+  banner         String?
   bannerLandscape String?
-  isOnline        Boolean  @default(true)
-  /// Raw {"1": 0.25, "2": 0.5, ...} bet_levels map, PRAGMATIC only for now.
-  betLevels       Json?
+  bannerSquare   String?
+  mobile         Boolean      @default(true)
+  demo           Boolean      @default(false)
+  isNew          Boolean      @default(false)
+  featured       Boolean      @default(false)
+  isOnline       Boolean      @default(true)
 
   gameSessions     GameSession[]
   gameTransactions GameTransaction[]
+  csaRounds        CsaRound[]
 
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
-  @@unique([providerId, gameCode])
+  @@index([providerId])
+  @@index([category])
   @@map("game")
 }
 
-/// One row per `game_launch` call — lets you resolve a `user_token` back
-/// to a user/game when the user_balance / transaction callbacks arrive.
+/// One row per CSA session/demo launch (POST /v1/sessions, /v1/demo).
+/// Lets you resolve a CSA player/currency back to a user/game.
 model GameSession {
-  id           String    @id @default(cuid())
-  userId       String
-  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  gameId       String?
-  game         Game?     @relation(fields: [gameId], references: [id])
+  id            String    @id @default(cuid())
+  userId        String
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  gameId        String?
+  game          Game?     @relation(fields: [gameId], references: [id])
 
-  providerCode String
-  gameCode     String?
-  userToken    String    @unique
-  launchUrl    String?
-  fcCode       String?
-  lobbyUrl     String?
-  rtp          Int?
+  /// CSA session_id (real-money) — null for demo launches without one.
+  csaSessionId  String?   @unique
+  csaGameId     String
+  playerId      String
+  currency      String    @default("ETB")
+  demo          Boolean   @default(false)
+  launchUrl     String?
 
-  createdAt    DateTime  @default(now())
-  expiresAt    DateTime?
+  createdAt DateTime  @default(now())
+  expiresAt DateTime?
 
   @@index([userId])
   @@map("game_session")
 }
 
-/// The Seamless wallet ledger: one row per `transaction` site-endpoint
-/// call (bet/win). This is the source of truth for GGR/history — User.balance
-/// is just a cache of "sum of this table so far".
+/// CSA seamless wallet ledger: one row per wallet webhook movement
+/// (debit = bet, credit = win). Source of truth for GGR/history —
+/// User.balance is the running total of this table.
 ///
-/// IMPORTANT: dedupe strictly on `txnId`. `roundId` is shared by every
-/// inner-spin transaction of one bet and must NOT be used as an idempotency key.
+/// Idempotency: dedupe strictly on `transactionId`. `roundId` groups the
+/// legs of one round and must NOT be used as an idempotency key.
+/// A credit may arrive with no prior debit (free spins/bonus/jackpots);
+/// rollback:true applies like a normal movement.
 model GameTransaction {
   id            String   @id @default(cuid())
   userId        String
@@ -271,51 +306,60 @@ model GameTransaction {
   gameId        String?
   game          Game?    @relation(fields: [gameId], references: [id])
 
-  providerCode  String
-  gameCode      String
-  /// "slot" | "live" | "SB" | "MN" | "FH" — kept as the literal string Nexus sends.
-  gameType      String
-  /// "debit" | "credit" | "debit_credit"
-  txnType       String
-  /// Round/bet type, e.g. "BASE", "baccarat", "accumulator".
-  roundType     String
+  /// Raw CSA game_id from the webhook (may be unmapped — never reject on it).
+  csaGameId     String?
+  /// "debit" | "credit" (webhook `type`).
+  type          String
+  /// Informational only: "bet" | "win" | "free_spin" | "jackpot" | ...
+  reason        String?
+  rollback      Boolean  @default(false)
+  currency      String   @default("ETB")
 
-  roundId       BigInt
-  /// Idempotency key — unique per inner spin. NEVER reuse roundId for this.
-  txnId         String   @unique
-  /// Deprecated Oct 31 2026 — kept only for historical rows written before the cutover.
-  txnIdV2       String?
+  roundId       String?
+  /// CSA transaction_id — unique per movement. NEVER reuse roundId for this.
+  transactionId String   @unique
 
+  /// Movement amount in major units (minor units / 100 for ETB).
+  amount        Decimal  @db.Decimal(18, 2)
   betMoney      Decimal  @default(0) @db.Decimal(18, 2)
   winMoney      Decimal  @default(0) @db.Decimal(18, 2)
-  /// user_balance as Nexus reported it, BEFORE this transaction was applied.
+  /// Balance before this movement was applied.
   balanceBefore Decimal  @db.Decimal(18, 2)
-  /// Balance your site returned in the response — becomes the new User.balance.
+  /// Balance returned to CSA — becomes the new User.balance.
   balanceAfter  Decimal  @db.Decimal(18, 2)
-  agentBalance  Decimal? @db.Decimal(18, 2)
-  isEnd         Boolean?
 
-  /// Parsed `info` field (live/sportsbook bet & result details).
-  info          Json?
-
-  // Free tour fields (present together, only on free-tour rounds)
-  tourId        String?
-  tourRestCount Int?
-  tourTotalWin  Decimal? @db.Decimal(18, 2)
-  tourEnd       Boolean?
-
-  // Bonus round fields (present together, only on bonus rounds)
-  bonusId       String?
-  bonusTotalWin Decimal? @db.Decimal(18, 2)
-  bonusEnd      Boolean?
-
-  createdAt     DateTime @default(now())
+  createdAt DateTime @default(now())
 
   @@index([userId])
   @@index([roundId])
-  @@index([providerCode])
+  @@index([csaGameId])
   @@map("game_transaction")
 }
 
+/// Mirror of CSA `GET /v1/players/{player_id}/rounds` (synced history).
+/// Amounts are integer minor units as CSA reports them.
+model CsaRound {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  gameId      String?
+  game        Game?    @relation(fields: [gameId], references: [id])
 
-  
+  roundId     String   @unique
+  csaGameId   String
+  gameName    String
+  currency    String   @default("ETB")
+  bet         Int
+  win         Int
+  net         Int
+  legs        Int      @default(0)
+  rolledBack  Boolean  @default(false)
+  startedAt   DateTime?
+  endedAt     DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId])
+  @@map("csa_round")
+}

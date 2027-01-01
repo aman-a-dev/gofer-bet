@@ -17,7 +17,7 @@ export default async function AdminTransactionsPage() {
         <p className="text-sm text-muted-foreground">Seamless wallet ledger · bet {formatETB(totalBet)} · win {formatETB(totalWin)} · GGR {formatETB(Math.max(0, totalBet - totalWin))}</p>
       </div>
       {rows.length === 0 ? (
-        <Empty className="border"><EmptyHeader><EmptyTitle>No game activity yet</EmptyTitle><EmptyDescription>Bets and wins from NexusGGR games will appear here.</EmptyDescription></EmptyHeader></Empty>
+        <Empty className="border"><EmptyHeader><EmptyTitle>No game activity yet</EmptyTitle><EmptyDescription>Bets and wins from CSA games will appear here.</EmptyDescription></EmptyHeader></Empty>
       ) : (
         <section className="overflow-hidden rounded-2xl border bg-card">
           <Table>
@@ -41,10 +41,10 @@ export default async function AdminTransactionsPage() {
                     <p className="text-xs text-muted-foreground">{g.user.email}</p>
                   </TableCell>
                   <TableCell>
-                    <p className="font-medium">{g.gameCode}</p>
-                    <p className="text-xs text-muted-foreground">{g.providerCode} · {g.gameType}</p>
+                    <p className="font-medium">{g.csaGameId ?? "—"}</p>
+                    <p className="text-xs text-muted-foreground">{g.reason ?? ""}{g.rollback ? " · rollback" : ""}</p>
                   </TableCell>
-                  <TableCell><Badge variant="outline">{g.txnType}</Badge></TableCell>
+                  <TableCell><Badge variant="outline">{g.type}</Badge></TableCell>
                   <TableCell className="whitespace-nowrap text-muted-foreground">{formatDateTime(g.createdAt)}</TableCell>
                   <TableCell className="text-right tabular-nums">{formatETB(g.betMoney)}</TableCell>
                   <TableCell className="text-right tabular-nums">{formatETB(g.winMoney)}</TableCell>

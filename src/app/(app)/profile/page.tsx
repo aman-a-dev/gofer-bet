@@ -1,9 +1,9 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { IconBrandTelegram, IconMail, IconPhone, IconCalendar, IconShieldCheck, IconLogout, IconCash, IconArrowUpRight, IconDeviceGamepad2, IconSettings, IconDeviceMobile, IconWorld, IconClock } from "@tabler/icons-react";
+import { IconBrandTelegram, IconMail, IconPhone, IconCalendar, IconShieldCheck, IconLogout, IconCash, IconArrowUpRight, IconDeviceGamepad2, IconSettings, IconDeviceMobile, IconWorld, IconClock, IconKey } from "@tabler/icons-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { AccountSwitcher } from "@/components/auth/account-switcher";
 import { SignOutButton } from "@/components/auth/sign-out-button";
@@ -13,7 +13,6 @@ import { formatETB, formatDateTime, toNumber } from "@/lib/utils";
 import { SUPPORTLINK } from "@/lib/constants";
 
 export const dynamic = "force-dynamic";
-
 
 /** Turn a raw user-agent string into a short readable label. */
 function parseUserAgent(ua: string | null | undefined): string {
@@ -36,12 +35,17 @@ export default async function ProfilePage() {
   const user = await getCurrentUser();
   if (!user) redirect("/?auth=1");
 
-  const [depCount, wdCount, txnAgg, lastSession] = await Promise.all([
+  // Session data comes straight from the database Session model
+  // (prisma/schema.prisma `model Session`) — all device sessions for
+  // this user, newest first. The multi-session account switcher
+  // activates one of these tokens without re-authorising.
+  const [depCount, wdCount, txnAgg, dbSessions] = await Promise.all([
     prisma.deposit.count({ where: { userId: user.id } }),
     prisma.withdrawal.count({ where: { userId: user.id } }),
     prisma.gameTransaction.aggregate({ where: { userId: user.id }, _sum: { betMoney: true, winMoney: true } }),
-    prisma.session.findFirst({ where: { userId: user.id }, orderBy: { createdAt: "desc" } }),
+    prisma.session.findMany({ where: { userId: user.id }, orderBy: { createdAt: "desc" }, take: 10 }),
   ]);
+  const lastSession = dbSessions[0] ?? null;
 
   const initials = user.name.split(" ").map((p) => p[0]).slice(0, 2).join("").toUpperCase() || "G";
   const totalBet = toNumber(txnAgg._sum.betMoney);
@@ -49,7 +53,6 @@ export default async function ProfilePage() {
 
   return (
     <main className="mx-auto flex w-full max-w-2xl flex-col gap-5">
-      {/* Header: big avatar left, name/username right */}
       <section className="flex items-center gap-4 rounded-3xl border bg-card p-5">
         <Avatar className="size-20 shrink-0 sm:size-24">
           <AvatarImage src={user.image ?? undefined} alt={user.name} />
@@ -88,15 +91,17 @@ export default async function ProfilePage() {
           <Row icon={<IconPhone className="size-4" />} label="Phone" value={user.telegramPhoneNumber ?? "Not shared"} />
           <Row icon={<IconCalendar className="size-4" />} label="Member since" value={formatDateTime(user.createdAt)} />
           <Row icon={<IconDeviceGamepad2 className="size-4" />} label="Total wagered" value={`${formatETB(totalBet)} · won ${formatETB(totalWin)}`} />
+          <Row icon={<IconKey className="size-4" />} label="CSA player" value={user.csaPlayerId ? `${user.csaPlayerId} (${user.csaCurrency ?? "ETB"})` : "Created on first game"} />
         </dl>
         <Separator className="my-4" />
-        <h2 className="mb-3 font-heading text-sm font-bold">Session</h2>
+        <h2 className="mb-3 font-heading text-sm font-bold">Sessions (this device)</h2>
         {lastSession ? (
           <dl className="flex flex-col gap-3 text-sm">
             <Row icon={<IconDeviceMobile className="size-4" />} label="This device" value={parseUserAgent(lastSession.userAgent)} />
             <Row icon={<IconWorld className="size-4" />} label="IP address" value={lastSession.ipAddress ?? "Not recorded"} />
             <Row icon={<IconClock className="size-4" />} label="Signed in" value={formatDateTime(lastSession.createdAt)} />
             <Row icon={<IconCalendar className="size-4" />} label="Expires" value={`${formatDateTime(lastSession.expiresAt)} (${relativeDays(lastSession.createdAt, lastSession.expiresAt)})`} />
+            <Row label="Active sessions" value={String(dbSessions.length)} />
             <Row label="User ID" value={user.id} />
           </dl>
         ) : (
@@ -104,6 +109,11 @@ export default async function ProfilePage() {
             <Row icon={<IconDeviceMobile className="size-4" />} label="This device" value="Current browser session" />
             <Row label="User ID" value={user.id} />
           </dl>
+        )}
+        {dbSessions.length > 1 && (
+          <p className="mt-3 text-xs text-muted-foreground">
+            You have {dbSessions.length} saved sessions on this device — switch accounts above without signing in again.
+          </p>
         )}
       </section>
 
