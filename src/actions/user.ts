@@ -8,7 +8,7 @@ import { requireUser, serializeUser } from "@/lib/session";
 import { linkset, extractReceiptUrl, type VerifyResponse } from "@/lib/linkset";
 import { ACTIVE_PAYMENT_METHOD, MIN_DEPOSIT_AMOUNT, MIN_WITHDRAWAL_AMOUNT, RECEIPT_MAX_AGE_MINUTES, type PaymentProviderKey } from "@/lib/constants";
 import { toNumber } from "@/lib/utils";
-import { getCsa, csaEnv, CsaApiError, csaPlayerIdFor } from "@/lib/csa";
+import { getHzura, hzuraEnv, HzuraApiError, hzuraPlayerIdFor } from "@/lib/hzura";
 import { normalizeEtPhone } from "@/lib/linkset";
 import { randomUUID } from "node:crypto";
 
@@ -174,17 +174,16 @@ export async function cancelWithdrawal(id: string): Promise<ActionResult<{ balan
   }
 }
 
-function csaErrorMessage(e: unknown): string {
-  if (e instanceof CsaApiError) {
+function hzuraErrorMessage(e: unknown): string {
+  if (e instanceof HzuraApiError) {
     switch (e.code) {
-      case "INSUFFICIENT_CREDIT": return "Games are temporarily unavailable. Please try again later.";
-      case "GAME_NOT_FOUND": return "That game is no longer available.";
-      case "GAME_NOT_AVAILABLE_IN_COUNTRY": return "That game is not available in your country.";
-      case "PLAYER_CONTACT_REQUIRED": return "Please contact support to finish setting up your player account.";
-      case "CURRENCY_NOT_ENABLED":
-      case "CURRENCY_NOT_SUPPORTED_BY_GAME": return "That game cannot be played in ETB right now.";
-      case "AUTH_MISSING": case "AUTH_INVALID": case "AUTH_EXPIRED": return "Game provider is not configured. Please contact support.";
-      case "RATE_LIMITED": return "Too many launches — please wait a moment and try again.";
+      case "ip_not_allowed": return "Game provider is not configured. Please contact support.";
+      case "casino_access_disabled": return "Casino games are temporarily unavailable.";
+      case "game_not_found": return "That game is no longer available.";
+      case "game_not_available": return "That game cannot be opened in ETB / on this device right now.";
+      case "unsupported_currency": return "That game cannot be played in ETB right now.";
+      case "invalid_launch": return "That game could not be launched. Please try again.";
+      case "rate_limited": return "Too many launches — please wait a moment and try again.";
       default: return "That game could not be launched right now. Please try again.";
     }
   }
@@ -192,81 +191,63 @@ function csaErrorMessage(e: unknown): string {
 }
 
 /**
- * Launch a CSA game (POST /v1/sessions). Ensures the CSA player exists
- * (POST /v1/players, player_id = User.id, currency fixed ETB, real
- * email + international phone from the Telegram profile), then opens a
- * real-money session with country=ET + device from the UA. Demo games
- * use POST /v1/demo when demo=true is requested.
+ * Launch a HZURA game (POST /api/v1/casino/games/{id}/launch).
+ * HZURA has NO create-player endpoint: the first successful launch
+ * registers player_id (= sanitised User.id, currency fixed ETB), so we
+ * simply stamp hzuraCreatedAt after the first successful launch.
+ * Demo mode requires the game's demo_support flag and never touches
+ * the wallet. The returned `url` is used exactly as supplied.
  */
 export async function launchGame(
-  csaGameId: string,
+  hzuraGameId: string,
   opts?: { demo?: boolean; device?: "desktop" | "mobile" },
 ): Promise<ActionResult<{ launchUrl: string; sessionId: string | null }>> {
   try {
     const user = await requireUser();
-    const env = csaEnv();
-    const csa = getCsa();
+    const env = hzuraEnv();
+    const hzura = getHzura();
     const game = await prisma.game.findUnique({
-      where: { csaGameId },
+      where: { hzuraGameId },
       include: { provider: { select: { isOnline: true } } },
     });
     if (!game || !game.isOnline || !game.provider.isOnline) return fail("That game is not available right now.");
     if (opts?.demo && !game.demo) return fail("Demo is not available for that game.");
 
     const origin = (process.env.NEXT_PUBLIC_APP_URL ?? "").replace(/\/$/, "");
-    const returnUrl = origin ? `${origin}/` : undefined;
-    const playerId = csaPlayerIdFor(user.id);
-    const device = opts?.device ?? "desktop";
+    const playerId = hzuraPlayerIdFor(user.id);
+    const res = await hzura.launchGame(hzuraGameId, {
+      player_id: playerId,
+      currency: env.currency,
+      language: env.language,
+      device: opts?.device ?? "desktop",
+      mode: opts?.demo ? "demo" : "real",
+      display_name: user.name.slice(0, 50) || undefined,
+      return_url: origin ? `${origin}/` : undefined,
+    });
+    if (!res.url) return fail("That game could not be launched right now. Please try again.");
 
-    if (!opts?.demo && !user.csaCreatedAt) {
-      const phone = user.telegramPhoneNumber ? normalizeEtPhone(user.telegramPhoneNumber) : null;
-      const phoneIntl = phone ? (phone.startsWith("+") ? phone : `+251${phone.replace(/^\+?251/, "")}`) : undefined;
-      await csa.createPlayer({
-        player_id: playerId,
-        currency: env.currency,
-        email: user.email,
-        phone: phoneIntl,
-        country: env.country,
-        first_name: user.name.split(" ")[0] || undefined,
-        last_name: user.name.split(" ").slice(1).join(" ") || undefined,
-      });
+    if (!user.hzuraCreatedAt) {
       await prisma.user.update({
         where: { id: user.id },
-        data: { csaPlayerId: playerId, csaCurrency: env.currency, csaCreatedAt: new Date() },
+        data: { hzuraPlayerId: playerId, hzuraCurrency: env.currency, hzuraCreatedAt: new Date() },
       });
     }
-
-    const res = opts?.demo
-      ? await csa.createDemoSession({ player_id: playerId, game_id: csaGameId, currency: env.currency, country: env.country, lang: "en", device, return_url: returnUrl })
-      : await csa.createSession({
-          player_id: playerId,
-          game_id: csaGameId,
-          currency: env.currency,
-          email: user.email,
-          phone: user.telegramPhoneNumber ? normalizeEtPhone(user.telegramPhoneNumber) ?? undefined : undefined,
-          country: env.country,
-          lang: "en",
-          device,
-          return_url: returnUrl,
-        });
-
-    if (!res.launch_url) return fail("That game could not be launched right now. Please try again.");
-
     await prisma.gameSession.create({
       data: {
         userId: user.id,
         gameId: game.id,
-        csaSessionId: res.session_id ?? null,
-        csaGameId,
+        hzuraSessionId: null,
+        hzuraGameId,
         playerId,
-        currency: res.currency ?? env.currency,
+        currency: env.currency,
         demo: !!opts?.demo,
-        launchUrl: res.launch_url,
+        launchUrl: res.url,
+        expiresAt: opts?.demo ? null : new Date(Date.now() + 6 * 60 * 60 * 1000),
       },
     });
-    return { ok: true, data: { launchUrl: res.launch_url, sessionId: res.session_id ?? null } };
+    return { ok: true, data: { launchUrl: res.url, sessionId: null } };
   } catch (e) {
-    return fail(csaErrorMessage(e));
+    return fail(hzuraErrorMessage(e));
   }
 }
 
@@ -283,6 +264,6 @@ export async function getMyProfile() {
     deposits: deposits.map((d) => ({ id: d.id, amount: toNumber(d.amount), provider: d.provider, createdAt: d.createdAt.toISOString() })),
     withdrawals: withdrawals.map((w) => ({ id: w.id, amount: toNumber(w.amount), payoutMethod: w.payoutMethod, payoutAccount: w.payoutAccount, payoutName: w.payoutName, status: w.status, createdAt: w.createdAt.toISOString() })),
     sessions: sessions.map((s) => ({ id: s.id, ipAddress: s.ipAddress, userAgent: s.userAgent, createdAt: s.createdAt.toISOString(), expiresAt: s.expiresAt.toISOString() })),
-    gameSessions: gameSessions.map((g) => ({ id: g.id, csaGameId: g.csaGameId, csaSessionId: g.csaSessionId, demo: g.demo, createdAt: g.createdAt.toISOString() })),
+    gameSessions: gameSessions.map((g) => ({ id: g.id, hzuraGameId: g.hzuraGameId, hzuraSessionId: g.hzuraSessionId, demo: g.demo, createdAt: g.createdAt.toISOString() })),
   };
 }

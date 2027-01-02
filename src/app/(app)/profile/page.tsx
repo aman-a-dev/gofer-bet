@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { IconBrandTelegram, IconMail, IconPhone, IconCalendar, IconShieldCheck, IconLogout, IconCash, IconArrowUpRight, IconDeviceGamepad2, IconSettings, IconDeviceMobile, IconWorld, IconClock, IconKey } from "@tabler/icons-react";
+import { IconBrandTelegram, IconMail, IconPhone, IconCalendar, IconShieldCheck, IconLogout, IconCash, IconArrowUpRight, IconDeviceGamepad2, IconSettings, IconClock, IconKey } from "@tabler/icons-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
@@ -8,7 +8,8 @@ import { Separator } from "@/components/ui/separator";
 import { AccountSwitcher } from "@/components/auth/account-switcher";
 import { SignOutButton } from "@/components/auth/sign-out-button";
 import prisma from "@/lib/prisma";
-import { getCurrentUser } from "@/lib/session";
+import { getCurrentUser, getSession } from "@/lib/session";
+import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { formatETB, formatDateTime, toNumber } from "@/lib/utils";
 import { SUPPORTLINK } from "@/lib/constants";
 
@@ -39,13 +40,15 @@ export default async function ProfilePage() {
   // (prisma/schema.prisma `model Session`) — all device sessions for
   // this user, newest first. The multi-session account switcher
   // activates one of these tokens without re-authorising.
+  const currentSession = await getSession().catch(() => null);
+  const currentToken = currentSession?.session?.token ?? null;
   const [depCount, wdCount, txnAgg, dbSessions] = await Promise.all([
     prisma.deposit.count({ where: { userId: user.id } }),
     prisma.withdrawal.count({ where: { userId: user.id } }),
     prisma.gameTransaction.aggregate({ where: { userId: user.id }, _sum: { betMoney: true, winMoney: true } }),
     prisma.session.findMany({ where: { userId: user.id }, orderBy: { createdAt: "desc" }, take: 10 }),
   ]);
-  const lastSession = dbSessions[0] ?? null;
+  const nowMs = new Date().getTime();
 
   const initials = user.name.split(" ").map((p) => p[0]).slice(0, 2).join("").toUpperCase() || "G";
   const totalBet = toNumber(txnAgg._sum.betMoney);
@@ -91,30 +94,63 @@ export default async function ProfilePage() {
           <Row icon={<IconPhone className="size-4" />} label="Phone" value={user.telegramPhoneNumber ?? "Not shared"} />
           <Row icon={<IconCalendar className="size-4" />} label="Member since" value={formatDateTime(user.createdAt)} />
           <Row icon={<IconDeviceGamepad2 className="size-4" />} label="Total wagered" value={`${formatETB(totalBet)} · won ${formatETB(totalWin)}`} />
-          <Row icon={<IconKey className="size-4" />} label="CSA player" value={user.csaPlayerId ? `${user.csaPlayerId} (${user.csaCurrency ?? "ETB"})` : "Created on first game"} />
+          <Row icon={<IconKey className="size-4" />} label="HZURA player" value={user.hzuraPlayerId ? `${user.hzuraPlayerId} (${user.hzuraCurrency ?? "ETB"})` : "Created on first game"} />
         </dl>
         <Separator className="my-4" />
-        <h2 className="mb-3 font-heading text-sm font-bold">Sessions (this device)</h2>
-        {lastSession ? (
-          <dl className="flex flex-col gap-3 text-sm">
-            <Row icon={<IconDeviceMobile className="size-4" />} label="This device" value={parseUserAgent(lastSession.userAgent)} />
-            <Row icon={<IconWorld className="size-4" />} label="IP address" value={lastSession.ipAddress ?? "Not recorded"} />
-            <Row icon={<IconClock className="size-4" />} label="Signed in" value={formatDateTime(lastSession.createdAt)} />
-            <Row icon={<IconCalendar className="size-4" />} label="Expires" value={`${formatDateTime(lastSession.expiresAt)} (${relativeDays(lastSession.createdAt, lastSession.expiresAt)})`} />
-            <Row label="Active sessions" value={String(dbSessions.length)} />
-            <Row label="User ID" value={user.id} />
-          </dl>
+        <h2 className="mb-1 font-heading text-sm font-bold">Sessions</h2>
+        <p className="mb-3 text-xs text-muted-foreground">
+          All signed-in sessions for this account from the database, newest first. The row marked{" "}
+          <strong className="text-foreground">Active</strong> is this browser right now.
+        </p>
+        {dbSessions.length === 0 ? (
+          <p className="text-sm text-muted-foreground">No session rows recorded yet — you are signed in on this device.</p>
         ) : (
-          <dl className="flex flex-col gap-3 text-sm">
-            <Row icon={<IconDeviceMobile className="size-4" />} label="This device" value="Current browser session" />
-            <Row label="User ID" value={user.id} />
-          </dl>
+          <div className="overflow-x-auto">
+            <Table>
+              <TableCaption className="text-left">Showing {dbSessions.length} session{dbSessions.length === 1 ? "" : "s"} for this account.</TableCaption>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Device</TableHead>
+                  <TableHead>IP address</TableHead>
+                  <TableHead>Signed in</TableHead>
+                  <TableHead>Expires</TableHead>
+                  <TableHead>Status</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {dbSessions.map((s) => {
+                  const isActive = !!currentToken && s.token === currentToken;
+                  const expired = s.expiresAt.getTime() <= nowMs;
+                  return (
+                    <TableRow key={s.id} className={isActive ? "bg-primary/5 font-semibold" : undefined}>
+                      <TableCell className="whitespace-nowrap">{parseUserAgent(s.userAgent)}</TableCell>
+                      <TableCell className="whitespace-nowrap">{s.ipAddress ?? "Not recorded"}</TableCell>
+                      <TableCell className="whitespace-nowrap">{formatDateTime(s.createdAt)}</TableCell>
+                      <TableCell className="whitespace-nowrap">
+                        {formatDateTime(s.expiresAt)}
+                        <span className="block text-[11px] text-muted-foreground">({relativeDays(s.createdAt, s.expiresAt)})</span>
+                      </TableCell>
+                      <TableCell className="whitespace-nowrap">
+                        {isActive ? (
+                          <Badge className="font-black uppercase"><IconClock className="mr-1 size-3" /> Active</Badge>
+                        ) : expired ? (
+                          <Badge variant="outline" className="font-black uppercase">Expired</Badge>
+                        ) : (
+                          <Badge variant="secondary" className="font-black uppercase">Inactive</Badge>
+                        )}
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+          </div>
         )}
-        {dbSessions.length > 1 && (
-          <p className="mt-3 text-xs text-muted-foreground">
-            You have {dbSessions.length} saved sessions on this device — switch accounts above without signing in again.
-          </p>
-        )}
+        <p className="mt-3 text-xs text-muted-foreground">
+          {dbSessions.length} session{dbSessions.length === 1 ? "" : "s"} on record · User ID{" "}
+          <span className="font-mono break-all">{user.id}</span>
+          {dbSessions.length > 1 && " — switch accounts above without signing in again."}
+        </p>
       </section>
 
       {user.banned && (

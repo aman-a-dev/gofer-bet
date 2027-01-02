@@ -13,16 +13,16 @@ export default async function AdminProvidersPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="font-heading text-xl font-bold">Providers</h1>
-          <p className="text-sm text-muted-foreground">CSA studios mirrored locally. Turning one off hides all its games.</p>
+          <p className="text-sm text-muted-foreground">HZURA providers mirrored locally. Turning one off hides all its games.</p>
         </div>
         <CatalogueSyncButton />
       </div>
       {providers.length === 0 ? (
-        <Empty className="border"><EmptyHeader><EmptyTitle>No providers synced</EmptyTitle><EmptyDescription>Run “Sync from CSA” or seed demo providers.</EmptyDescription></EmptyHeader></Empty>
+        <Empty className="border"><EmptyHeader><EmptyTitle>No providers synced</EmptyTitle><EmptyDescription>Run “Sync from HZURA” or seed demo providers.</EmptyDescription></EmptyHeader></Empty>
       ) : (
         <section className="overflow-hidden rounded-2xl border bg-card">
           <Table>
-            <TableCaption>{providers.length} studios synced from CSA.</TableCaption>
+            <TableCaption>{providers.length} studios synced from HZURA.</TableCaption>
             <TableHeader>
               <TableRow>
                 <TableHead>Studio</TableHead>

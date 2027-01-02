@@ -1,10 +1,9 @@
 // prisma/seed.ts
 /**
- * Seeds Provider (CSA studio) + Game rows with LOCAL fake data shaped like
- * CSA GET /v1/studios + GET /v1/games — no CSA API calls, no network except
- * the image URLs the browser fetches. For the real catalogue use the admin
- * panel "Sync from CSA" button (needs CSA_KEY_ID / CSA_SECRET).
- *
+ * Seeds Provider + Game rows with LOCAL demo data shaped like HZURA
+ * GET /casino/providers + GET /casino/games — no HZURA API calls. For the
+ * real catalogue use Admin "Sync from HZURA" or scripts/seed-100-games.ts
+ * (needs HZURA_API_KEY).
  * Run with: npx tsx prisma/seed.ts
  */
 
@@ -28,10 +27,10 @@ function pick<T>(arr: T[]): T {
   return arr[Math.floor(Math.random() * arr.length)];
 }
 
-/** Fake CSA game_id like "x6046f4988155b46" (x + 15 hex). */
-function fakeCsaGameId(i: number): string {
+/** Demo game id like "DS-demo-1234" (launching these will fail until a real sync replaces them). */
+function fakeHzuraGameId(i: number): string {
   const hex = Math.floor(Math.random() * 0xfffffffffffff).toString(16).padStart(15, "0");
-  return `x${hex}`.slice(0, 16) || `xseed${i}`;
+  return `DS-demo-${hex}`.slice(0, 20) || `DS-seed${i}`;
 }
 
 const PROVIDERS: { code: string; name: string; category: GameCategory }[] = [
@@ -53,7 +52,7 @@ const NAMES: Record<string, string[]> = {
 };
 
 async function main() {
-  console.log("Seeding CSA-shaped studios + games (local fake data)...");
+  console.log("Seeding demo providers + games (local data)...");
   const providerIdByCode = new Map<string, string>();
   for (const p of PROVIDERS) {
     const row = await prisma.provider.upsert({
@@ -84,10 +83,10 @@ async function main() {
     for (let n = 0; n < p.count; n++) {
       i++;
       const name = pick(bank);
-      const csaGameId = fakeCsaGameId(i);
-      const slug = csaGameId;
+      const hzuraGameId = fakeHzuraGameId(i);
+      const slug = hzuraGameId;
       await prisma.game.upsert({
-        where: { csaGameId },
+        where: { hzuraGameId },
         update: {
           providerId, name, category: p.category,
           banner: imageUrl(slug, "portrait"),
@@ -96,7 +95,7 @@ async function main() {
           mobile: true, demo: n % 3 === 0, isNew: n % 5 === 0, featured: n % 7 === 0,
         },
         create: {
-          providerId, csaGameId, name, category: p.category,
+          providerId, hzuraGameId, name, category: p.category,
           banner: imageUrl(slug, "portrait"),
           bannerLandscape: imageUrl(slug, "landscape"),
           bannerSquare: imageUrl(slug, "square"),

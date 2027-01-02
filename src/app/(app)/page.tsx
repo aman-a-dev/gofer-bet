@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { IconCash, IconShieldCheck, IconDeviceGamepad2, IconTrophy } from "@tabler/icons-react";
+import { IconCash, IconShieldCheck, IconDeviceGamepad2, IconTrophy, IconBallFootball } from "@tabler/icons-react";
 import prisma from "@/lib/prisma";
 import { GamesBrowser } from "@/components/games/games-browser";
 import { buttonVariants } from "@/components/ui/button";
@@ -47,7 +47,7 @@ export default async function HomePage() {
             <p className="mt-1 max-w-md text-sm text-muted-foreground">
               {user
                 ? `Your balance is ${formatETB(toNumber(user.balance))}. Pick a game below and start playing.`
-                : "Slots, live casino, crash and sportsbook — deposit with Telebirr in seconds."}
+                : "Slots, live casino, crash and a live sportsbook feed — deposit with Telebirr in seconds."}
             </p>
             <div className="mt-3 flex flex-wrap items-center gap-2">
               <Badge variant="secondary" className="font-bold">
@@ -65,6 +65,9 @@ export default async function HomePage() {
             <Link href="/wallet/deposit" className={buttonVariants({ size: "lg" })}>
               <IconCash className="mr-1.5 size-4" /> Deposit
             </Link>
+            <Link href="/sports" className={buttonVariants({ size: "lg", variant: "outline" })}>
+              <IconBallFootball className="mr-1.5 size-4" /> Sportsbook
+            </Link>
             <a href={SUPPORTLINK} target="_blank" rel="noreferrer" className="text-sm font-bold text-primary hover:underline">
               Support
             </a>
@@ -78,7 +81,7 @@ export default async function HomePage() {
             id: g.id,
             providerCode: g.provider.code,
             providerName: g.provider.name,
-            csaGameId: g.csaGameId,
+            hzuraGameId: g.hzuraGameId,
             name: g.name,
             banner: g.banner,
             category: g.category,

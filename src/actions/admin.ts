@@ -5,7 +5,7 @@ import { z } from "zod";
 import prisma from "@/lib/prisma";
 import { Prisma } from "@/generated/prisma/client";
 import { requireAdmin, serializeUser } from "@/lib/session";
-import { getCsa } from "@/lib/csa";
+import { getHzura, type HzuraGame } from "@/lib/hzura";
 import type { GameCategory } from "@/generated/prisma/enums";
 import { toNumber } from "@/lib/utils";
 import type { ActionResult } from "@/actions/user";
@@ -67,8 +67,8 @@ export async function getUserDetail(userId: string) {
     user: serializeUser(user),
     deposits: user.deposits.map((d) => ({ id: d.id, amount: toNumber(d.amount), provider: d.provider, referenceaUrl: d.referenceaUrl, creditedAt: d.creditedAt.toISOString(), createdAt: d.createdAt.toISOString() })),
     withdrawals: user.withdrawals.map((w) => ({ id: w.id, amount: toNumber(w.amount), payoutMethod: w.payoutMethod, payoutAccount: w.payoutAccount, payoutName: w.payoutName, status: w.status, reviewNote: w.reviewNote, paidAt: w.paidAt?.toISOString() ?? null, createdAt: w.createdAt.toISOString() })),
-    gameSessions: user.gameSessions.map((g) => ({ id: g.id, csaGameId: g.csaGameId, csaSessionId: g.csaSessionId, demo: g.demo, launchUrl: g.launchUrl, createdAt: g.createdAt.toISOString() })),
-    gameTransactions: user.gameTransactions.map((g) => ({ id: g.id, csaGameId: g.csaGameId, type: g.type, reason: g.reason, rollback: g.rollback, amount: toNumber(g.amount), betMoney: toNumber(g.betMoney), winMoney: toNumber(g.winMoney), balanceBefore: toNumber(g.balanceBefore), balanceAfter: toNumber(g.balanceAfter), createdAt: g.createdAt.toISOString() })),
+    gameSessions: user.gameSessions.map((g) => ({ id: g.id, hzuraGameId: g.hzuraGameId, hzuraSessionId: g.hzuraSessionId, demo: g.demo, launchUrl: g.launchUrl, createdAt: g.createdAt.toISOString() })),
+    gameTransactions: user.gameTransactions.map((g) => ({ id: g.id, hzuraGameId: g.hzuraGameId, type: g.type, reason: g.reason, rollback: g.rollback, amount: toNumber(g.amount), betMoney: toNumber(g.betMoney), winMoney: toNumber(g.winMoney), balanceBefore: toNumber(g.balanceBefore), balanceAfter: toNumber(g.balanceAfter), createdAt: g.createdAt.toISOString() })),
     sessions: user.sessions.map((s) => ({ id: s.id, ipAddress: s.ipAddress, userAgent: s.userAgent, createdAt: s.createdAt.toISOString(), expiresAt: s.expiresAt.toISOString() })),
   };
 }
@@ -178,67 +178,144 @@ export async function listTransactions() {
   await requireAdmin();
   const rows = await prisma.gameTransaction.findMany({ orderBy: { createdAt: "desc" }, take: 150, include: { user: { select: { id: true, name: true, email: true } } } });
   return rows.map((g) => ({
-    id: g.id, csaGameId: g.csaGameId, type: g.type, reason: g.reason, rollback: g.rollback,
+    id: g.id, hzuraGameId: g.hzuraGameId, type: g.type, reason: g.reason, rollback: g.rollback,
     amount: toNumber(g.amount),
     betMoney: toNumber(g.betMoney), winMoney: toNumber(g.winMoney), balanceBefore: toNumber(g.balanceBefore), balanceAfter: toNumber(g.balanceAfter),
     createdAt: g.createdAt.toISOString(), user: g.user,
   }));
 }
 
-const CSA_CATEGORY_MAP: Record<string, GameCategory> = {
-  slots: "SLOTS", live: "LIVE", crash: "CRASH", table: "TABLE", instant: "INSTANT",
-  bingo: "BINGO", keno: "KENO", fishing: "FISHING", virtual: "VIRTUAL",
-  sportsbook: "SPORTSBOOK", other: "OTHER",
-};
+/**
+ * Map a Hzura game to our lobby buckets. Hzura category ids are exact
+ * filter values (SLOT, LIVECASINO, CRASH, ...) and games also carry a
+ * "CASINO/SLOT"-style `category` string plus a `categories[]` list.
+ */
+function hzuraCategoryOf(g: HzuraGame): GameCategory {
+  const hay = `${g.category ?? ""} ${(g.categories ?? []).map((c) => `${c.id} ${c.name ?? ""}`).join(" ")}`.toLowerCase();
+  if (hay.includes("live")) return "LIVE";
+  if (hay.includes("crash")) return "CRASH";
+  if (hay.includes("slot")) return "SLOTS";
+  if (hay.includes("table") || hay.includes("roulette") || hay.includes("blackjack") || hay.includes("baccarat") || hay.includes("poker")) return "TABLE";
+  if (hay.includes("bingo")) return "BINGO";
+  if (hay.includes("keno")) return "KENO";
+  if (hay.includes("fish")) return "FISHING";
+  if (hay.includes("virtual")) return "VIRTUAL";
+  if (hay.includes("instant")) return "INSTANT";
+  if (hay.includes("sport")) return "SPORTSBOOK";
+  return "OTHER";
+}
+
+function pickImage(g: HzuraGame, wanted: string[]): string | null {
+  const imgs = g.images ?? [];
+  for (const w of wanted) {
+    const hit = imgs.find((i) => (i.type ?? "").toLowerCase().includes(w));
+    if (hit?.url) return hit.url;
+  }
+  return imgs[0]?.url ?? null;
+}
 
 /**
- * Sync the CSA catalogue: GET /v1/studios -> Provider rows, then
- * GET /v1/games -> Game rows keyed by CSA game_id (csaGameId).
+ * Sync the HZURA catalogue: GET /casino/providers -> Provider rows, then
+ * paginate GET /casino/games (limit 100) -> Game rows keyed by Hzura id.
  */
 export async function syncCatalogue(): Promise<ActionResult<{ providers: number; games: number }>> {
   try {
     await requireAdmin();
-    const csa = getCsa();
-    const [studiosRes, gamesRes] = await Promise.all([csa.studios(), csa.games()]);
+    const hzura = getHzura();
+    const providersRes = await hzura.providers();
     const providerIdByCode = new Map<string, string>();
-    for (const st of studiosRes.studios ?? []) {
+    for (const pr of providersRes.data ?? []) {
       const row = await prisma.provider.upsert({
-        where: { code: st.studio },
-        update: { name: st.name, logo: st.logo ?? null, gameCount: st.games ?? 0 },
-        create: { code: st.studio, name: st.name, logo: st.logo ?? null, gameCount: st.games ?? 0 },
+        where: { code: pr.id },
+        update: { name: pr.name, logo: pr.image || null },
+        create: { code: pr.id, name: pr.name, logo: pr.image || null, isOnline: true },
       });
-      providerIdByCode.set(st.studio, row.id);
+      providerIdByCode.set(pr.id, row.id);
     }
     let gameCount = 0;
-    for (const g of gamesRes.games ?? []) {
-      const providerId = providerIdByCode.get(g.studio);
-      if (!providerId) continue;
-      const data = {
-        providerId,
-        name: g.name,
-        category: (CSA_CATEGORY_MAP[(g.category ?? "").toLowerCase()] ?? "OTHER") as GameCategory,
-        banner: g.images?.portrait ?? g.images?.landscape ?? null,
-        bannerLandscape: g.images?.landscape ?? null,
-        bannerSquare: g.images?.square ?? null,
-        mobile: !!g.mobile,
-        demo: !!g.demo,
-        isNew: !!g.new,
-        featured: !!g.featured,
-      };
-      await prisma.game.upsert({
-        where: { csaGameId: g.game_id },
-        update: data,
-        create: { csaGameId: g.game_id, ...data },
-      });
-      gameCount++;
+    let page = 1;
+    for (;;) {
+      const gamesRes = await hzura.games({ page, limit: 100 });
+      const list = gamesRes.data ?? [];
+      for (const g of list) {
+        const providerId = providerIdByCode.get(g.provider_id);
+        if (!providerId) continue;
+        const devices = (g.supported_devices ?? []).map((d) => d.toLowerCase());
+        const data = {
+          providerId,
+          name: g.name,
+          category: hzuraCategoryOf(g) as GameCategory,
+          banner: pickImage(g, ["portrait", "vertical"]) ?? pickImage(g, ["landscape", "thumbnail", "main"]),
+          bannerLandscape: pickImage(g, ["landscape", "wide", "main"]),
+          bannerSquare: pickImage(g, ["square", "icon"]),
+          mobile: devices.length === 0 || devices.includes("mobile"),
+          demo: !!g.demo_support,
+          isNew: (g.popularity_rank ?? 999) < 50,
+          featured: (g.popularity_rank ?? 999) < 10,
+          rtp: g.rtp != null ? String(g.rtp) : null,
+          volatility: g.volatility ?? null,
+          popularityRank: g.popularity_rank ?? null,
+        };
+        await prisma.game.upsert({
+          where: { hzuraGameId: g.id },
+          update: data,
+          create: { hzuraGameId: g.id, ...data },
+        });
+        gameCount++;
+      }
+      const totalPages = gamesRes.pagination?.total_pages ?? 1;
+      if (page >= totalPages || list.length === 0) break;
+      page++;
+    }
+    // Refresh cached per-provider counts from the DB.
+    for (const id of providerIdByCode.values()) {
+      const count = await prisma.game.count({ where: { providerId: id } });
+      await prisma.provider.update({ where: { id }, data: { gameCount: count } });
     }
     revalidatePath("/admin/games");
     revalidatePath("/admin/providers");
     revalidatePath("/");
-    return { ok: true, data: { providers: studiosRes.studios?.length ?? 0, games: gameCount } };
+    return { ok: true, data: { providers: providersRes.data?.length ?? 0, games: gameCount } };
   } catch (e) {
     console.error("[syncCatalogue]", e);
-    return fail("Sync failed. Check CSA_KEY_ID / CSA_SECRET in your environment.");
+    return fail("Sync failed. Check HZURA_API_KEY in your environment (and that this server IP is allow-listed).");
+  }
+}
+
+/**
+ * Sync the HZURA Sports feed: GET /sports -> Sport rows, then
+ * GET /{sport}/events per sport -> SportEvent cache rows.
+ */
+export async function syncSports(): Promise<ActionResult<{ sports: number; events: number }>> {
+  try {
+    await requireAdmin();
+    const hzura = getHzura();
+    const res = await hzura.sports();
+    let eventCount = 0;
+    for (const sp of res.sports ?? []) {
+      const sport = await prisma.sport.upsert({
+        where: { key: sp.key },
+        update: { name: sp.name },
+        create: { key: sp.key, name: sp.name, isOnline: true },
+      });
+      let events: Awaited<ReturnType<typeof hzura.sportEvents>> = [];
+      try { events = await hzura.sportEvents(sp.key); } catch { events = []; }
+      for (const ev of events) {
+        if (!ev.gmid) continue;
+        await prisma.sportEvent.upsert({
+          where: { hzuraEventId: BigInt(ev.gmid) },
+          update: { sportId: sport.id, name: ev.ename ?? `Event ${ev.gmid}`, status: ev.status ?? null },
+          create: { sportId: sport.id, hzuraEventId: BigInt(ev.gmid), name: ev.ename ?? `Event ${ev.gmid}`, status: ev.status ?? null },
+        });
+        eventCount++;
+      }
+    }
+    revalidatePath("/sports");
+    revalidatePath("/admin/games");
+    return { ok: true, data: { sports: res.sports?.length ?? 0, events: eventCount } };
+  } catch (e) {
+    console.error("[syncSports]", e);
+    return fail("Sports sync failed. Check HZURA_API_KEY and that Sports is enabled on your account.");
   }
 }
 

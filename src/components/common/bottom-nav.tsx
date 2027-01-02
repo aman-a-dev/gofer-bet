@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { motion } from "motion/react";
-import { IconHome, IconUser, IconWallet, IconCash } from "@tabler/icons-react";
+import { IconHome, IconUser, IconWallet, IconCash, IconBallFootball } from "@tabler/icons-react";
 import { useSession } from "@/lib/auth-client";
 import { openAuthDialog } from "@/components/auth/auth-dialog";
 import { cn } from "@/lib/utils";
@@ -12,6 +12,7 @@ const ITEMS = [
   { href: "/", label: "Home", icon: IconHome, auth: false },
   { href: "/wallet/deposit", label: "Deposit", icon: IconCash, auth: true },
   { href: "/wallet", label: "Wallet", icon: IconWallet, auth: true },
+  { href: "/sports", label: "Sports", icon: IconBallFootball, auth: true },
   { href: "/profile", label: "Profile", icon: IconUser, auth: true },
 ] as const;
 
@@ -32,7 +33,7 @@ export function BottomNav() {
         initial={{ y: 24, opacity: 0 }}
         animate={{ y: 0, opacity: 1 }}
         transition={{ type: "spring", stiffness: 260, damping: 24 }}
-        className="pointer-events-auto mx-auto grid h-16 max-w-md grid-cols-4 rounded-full border border-primary/20 bg-card/95 px-1.5 shadow-xl shadow-primary/10 backdrop-blur supports-[backdrop-filter]:bg-card/85"
+        className="pointer-events-auto mx-auto grid h-16 max-w-lg grid-cols-5 rounded-full border border-primary/20 bg-card/95 px-1.5 shadow-xl shadow-primary/10 backdrop-blur supports-[backdrop-filter]:bg-card/85"
       >
         {ITEMS.map((item) => {
           const active = item.href === "/" ? pathname === "/" : !!pathname?.startsWith(item.href);

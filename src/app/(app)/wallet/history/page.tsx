@@ -25,8 +25,8 @@ export default async function HistoryPage() {
       return {
         id: t.id,
         kind: (isDebit ? "bet" : "win") as "bet" | "win",
-        label: `${isDebit ? "Bet" : "Win"} · ${t.game?.name ?? t.csaGameId ?? "Game"}${t.rollback ? " (rollback)" : ""}`,
-        sub: t.reason ?? t.csaGameId ?? "",
+        label: `${isDebit ? "Bet" : "Win"} · ${t.game?.name ?? t.hzuraGameId ?? "Game"}${t.rollback ? " (rollback)" : ""}`,
+        sub: t.reason ?? t.hzuraGameId ?? "",
         amount: isDebit ? -amt : amt,
         date: t.createdAt.toISOString(),
       };

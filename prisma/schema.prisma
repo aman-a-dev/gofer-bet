@@ -24,16 +24,17 @@ model User {
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
 
-  /// Live wallet balance. Authoritative for CSA wallet webhooks
-  /// (POST /csa/wallet: balance/debit/credit, integer ETB minor units) —
+  /// Live wallet balance. Authoritative for the HZURA seamless wallet
+  /// (POST /hzura/wallet: BALANCE/DEBIT/CREDIT/ROLLBACK, decimal ETB) —
   /// update it atomically inside the same DB transaction that writes
   /// the GameTransaction row.
   balance       Decimal   @default(0) @db.Decimal(18, 2)
-  /// CSA player_id + currency are fixed at first creation. player_id is
-  /// our User.id (sanitised, <=64 chars); currency is ETB for Gofer Bet.
-  csaPlayerId   String?
-  csaCurrency   String?   @default("ETB")
-  csaCreatedAt  DateTime?
+  /// HZURA player_id + currency are fixed at first successful launch
+  /// (no create-player endpoint). player_id is our User.id (sanitised,
+  /// <=64 chars); currency is ETB for Gofer Bet.
+  hzuraPlayerId   String?  @unique
+  hzuraCurrency   String?   @default("ETB")
+  hzuraCreatedAt  DateTime?
   /// "user" | "admin" — admins can review/pay Withdrawals.
   role String?
 	banned Boolean?
@@ -48,7 +49,7 @@ model User {
   withdrawalsReviewed Withdrawal[]          @relation("WithdrawalReviewer")
   gameSessions        GameSession[]
   gameTransactions    GameTransaction[]
-  csaRounds           CsaRound[]
+  hzuraRollbacks        HzuraRollbackMarker[]
 
   @@unique([email])
   @@map("user")
@@ -189,20 +190,20 @@ model Withdrawal {
 }
 
 // =====================================================================
-// Casino / CSA (Casino Software Aggregator) integration
-// Docs: https://casinosoftwareaggregator.com/docs/
-//   GET  /v1/games      -> Game.csaGameId, category, images, mobile/demo/new/featured
-//   GET  /v1/studios    -> Provider.code (= studio), name, logo, game count
-//   GET  /v1/currencies -> ETB enabled; minor_units { ETB: 2 }
-//   POST /v1/players    -> User.csaPlayerId (= User.id) + csaCurrency (fixed)
-//   POST /v1/sessions   -> GameSession.csaSessionId + launchUrl
-//   POST /v1/demo       -> demo launch (no wallet calls)
-//   POST /csa/wallet    -> GameTransaction ledger (transaction_id idempotency)
-//   GET  /v1/players/{id}/rounds -> CsaRound mirror (history sync)
+// Casino + Sportsbook / HZURA integration
+// Docs: https://www.hzura.com/developers  (.agents/external-api/skill-hzura.md)
+//   GET  /api/v1/casino/providers  -> Provider.code (= provider id), name, logo
+//   GET  /api/v1/casino/categories -> Hzura category ids (SLOT, LIVECASINO, ...)
+//   GET  /api/v1/casino/games      -> Game.hzuraGameId, images[], demo_support, popularity
+//   POST /api/v1/casino/games/{id}/launch -> GameSession (first launch registers player)
+//   POST /hzura/wallet (seamless)  -> GameTransaction ledger (transaction_id idempotency)
+//   POST /api/v1/casino/wallet     -> transfer-wallet client (transfer accounts only)
+//   GET  /api/v1/sports + /{sport}/events[/{id}] -> SportEvent cache (read-only feed)
+//   GET  /api/v1/sports/tv         -> SportEvent.tvUrl
 // =====================================================================
 
-/// CSA normalised categories: slots, live, crash, table, instant, bingo,
-/// keno, fishing, virtual, sportsbook, other.
+/// Normalised lobby buckets. Hzura category ids (SLOT, LIVECASINO, CASINO/SLOT,
+/// CRASH, ...) are mapped into these at sync time (see src/actions/admin.ts).
 enum GameCategory {
   SLOTS
   LIVE
@@ -217,14 +218,14 @@ enum GameCategory {
   OTHER
 }
 
-/// Mirrors CSA `GET /v1/studios` ({studio, name, logo, games}).
+/// Mirrors HZURA `GET /api/v1/casino/providers` ({id, name, image}).
 model Provider {
   id        String   @id @default(cuid())
-  /// CSA studio code, e.g. "pragmaticplay".
+  /// HZURA provider id (exact, case-sensitive filter value).
   code      String   @unique
   name      String
   logo      String?
-  /// Studio game count as reported by CSA at last sync.
+  /// Games synced for this provider at last sync.
   gameCount Int      @default(0)
   isOnline  Boolean  @default(true)
 
@@ -235,29 +236,32 @@ model Provider {
   @@map("provider")
 }
 
-/// Mirrors CSA `GET /v1/games`. Launch with `csaGameId` via POST /v1/sessions.
+/// Mirrors HZURA `GET /api/v1/casino/games`. Launch with `hzuraGameId` via the Hzura launch endpoint.
 model Game {
   id             String       @id @default(cuid())
   providerId     String
   provider       Provider     @relation(fields: [providerId], references: [id], onDelete: Cascade)
 
-  /// CSA `game_id`, e.g. "x6046f4988155b46". Unique per game.
-  csaGameId      String       @unique
+  /// HZURA game `id`, e.g. "DS-example". Unique per game.
+  hzuraGameId      String       @unique
   name           String
   category       GameCategory @default(SLOTS)
-  /// CSA images: portrait (cards), landscape, square.
+  /// HZURA images[] picked by type (portrait/landscape/square fallbacks).
   banner         String?
   bannerLandscape String?
   bannerSquare   String?
   mobile         Boolean      @default(true)
   demo           Boolean      @default(false)
+  /// HZURA extras: RTP text, volatility, popularity rank (0 = most popular).
+  rtp            String?
+  volatility     String?
+  popularityRank Int?
   isNew          Boolean      @default(false)
   featured       Boolean      @default(false)
   isOnline       Boolean      @default(true)
 
   gameSessions     GameSession[]
   gameTransactions GameTransaction[]
-  csaRounds        CsaRound[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -267,8 +271,8 @@ model Game {
   @@map("game")
 }
 
-/// One row per CSA session/demo launch (POST /v1/sessions, /v1/demo).
-/// Lets you resolve a CSA player/currency back to a user/game.
+/// One row per HZURA launch (real session lasts 6h; demo never touches wallet).
+/// Lets you resolve a HZURA player/currency back to a user/game.
 model GameSession {
   id            String    @id @default(cuid())
   userId        String
@@ -276,9 +280,9 @@ model GameSession {
   gameId        String?
   game          Game?     @relation(fields: [gameId], references: [id])
 
-  /// CSA session_id (real-money) — null for demo launches without one.
-  csaSessionId  String?   @unique
-  csaGameId     String
+  /// HZURA has no session id in the launch response — kept for audit, usually null.
+  hzuraSessionId  String?   @unique
+  hzuraGameId     String
   playerId      String
   currency      String    @default("ETB")
   demo          Boolean   @default(false)
@@ -291,7 +295,7 @@ model GameSession {
   @@map("game_session")
 }
 
-/// CSA seamless wallet ledger: one row per wallet webhook movement
+/// HZURA seamless wallet ledger: one row per wallet callback movement
 /// (debit = bet, credit = win). Source of truth for GGR/history —
 /// User.balance is the running total of this table.
 ///
@@ -306,60 +310,108 @@ model GameTransaction {
   gameId        String?
   game          Game?    @relation(fields: [gameId], references: [id])
 
-  /// Raw CSA game_id from the webhook (may be unmapped — never reject on it).
-  csaGameId     String?
-  /// "debit" | "credit" (webhook `type`).
+  /// Raw HZURA game_id from the webhook (may be unmapped — never reject on it).
+  hzuraGameId     String?
+  /// "debit" (BET) | "credit" (WIN/REWARD/REFUND).
   type          String
-  /// Informational only: "bet" | "win" | "free_spin" | "jackpot" | ...
+  /// Informational only: BET | WIN | REWARD | REFUND.
   reason        String?
   rollback      Boolean  @default(false)
   currency      String   @default("ETB")
 
   roundId       String?
-  /// CSA transaction_id — unique per movement. NEVER reuse roundId for this.
+  /// HZURA transaction_id — unique per movement. NEVER reuse roundId for this.
   transactionId String   @unique
 
-  /// Movement amount in major units (minor units / 100 for ETB).
+  /// Movement amount in major units (HZURA sends decimal strings, e.g. "10.00").
   amount        Decimal  @db.Decimal(18, 2)
   betMoney      Decimal  @default(0) @db.Decimal(18, 2)
   winMoney      Decimal  @default(0) @db.Decimal(18, 2)
   /// Balance before this movement was applied.
   balanceBefore Decimal  @db.Decimal(18, 2)
-  /// Balance returned to CSA — becomes the new User.balance.
+  /// Balance returned to HZURA — becomes the new User.balance.
   balanceAfter  Decimal  @db.Decimal(18, 2)
 
   createdAt DateTime @default(now())
 
   @@index([userId])
   @@index([roundId])
-  @@index([csaGameId])
+  @@index([hzuraGameId])
   @@map("game_transaction")
 }
 
-/// Mirror of CSA `GET /v1/players/{player_id}/rounds` (synced history).
-/// Amounts are integer minor units as CSA reports them.
-model CsaRound {
-  id          String   @id @default(cuid())
-  userId      String
-  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  gameId      String?
-  game        Game?    @relation(fields: [gameId], references: [id])
+/// HZURA seamless-wallet rollback markers. A ROLLBACK may arrive BEFORE
+/// its DEBIT; the marker makes the late DEBIT be refused (invalid_request).
+model HzuraRollbackMarker {
+  id            String   @id @default(cuid())
+  userId        String
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// The DEBIT transaction_id that was refunded (unique).
+  transactionId String   @unique
+  roundId       String?
+  createdAt     DateTime @default(now())
 
-  roundId     String   @unique
-  csaGameId   String
-  gameName    String
-  currency    String   @default("ETB")
-  bet         Int
-  win         Int
-  net         Int
-  legs        Int      @default(0)
-  rolledBack  Boolean  @default(false)
-  startedAt   DateTime?
-  endedAt     DateTime?
+  @@index([userId])
+  @@map("hzura_rollback_marker")
+}
 
+// =====================================================================
+// Sportsbook / HZURA Sports API (read-only odds feed — skill-hzura.md §4)
+// HZURA Sports is a DATA FEED, not a turnkey sportsbook: there is no
+// bet-placement endpoint. These models cache sports/events/odds/TV so
+// /sports pages render fast; live odds are re-fetched per event view.
+// Cricket fancy results are polled via HzuraCricketResultCache.
+// =====================================================================
+
+/// One row per enabled sport (GET /api/v1/sports -> {key, name}).
+model Sport {
+  id        String   @id @default(cuid())
+  /// Hzura sport key: cricket | football | tennis | horse-racing | greyhound-racing
+  key       String   @unique
+  name      String
+  isOnline  Boolean  @default(true)
+  events    SportEvent[]
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  @@index([userId])
-  @@map("csa_round")
+  @@map("sport")
+}
+
+/// Cached event list entry (GET /api/v1/{sport}/events -> {gmid, ename, etid, status}).
+model SportEvent {
+  id        String   @id @default(cuid())
+  sportId   String
+  sport     Sport    @relation(fields: [sportId], references: [id], onDelete: Cascade)
+  /// Hzura `gmid` — the event id used in odds/TV/results routes.
+  hzuraEventId BigInt @unique
+  name      String
+  status    String?
+  tvUrl     String?
+  /// Last full odds payload (GET .../events/{id}) as JSON, refreshed on view.
+  odds      Json?
+  oddsFetchedAt DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([sportId])
+  @@map("sport_event")
+}
+
+/// Cached cricket fancy result (POST /cricket/results/request + GET polling).
+/// Declared results can be corrected (even to void) — always re-check.
+model HzuraCricketResultCache {
+  id          String   @id @default(cuid())
+  eventId     String
+  marketId    String
+  marketName  String?
+  gtype       String?
+  status      String   @default("pending")
+  resultType  String?
+  resultValue String?
+  declaredAt  DateTime?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([eventId, marketId])
+  @@map("hzura_cricket_result")
 }

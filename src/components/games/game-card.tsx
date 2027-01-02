@@ -13,7 +13,7 @@ export interface GameCardData {
   id: string;
   providerCode: string;
   providerName?: string | null;
-  csaGameId: string;
+  hzuraGameId: string;
   name: string;
   banner: string | null;
   category?: string | null;
@@ -31,7 +31,7 @@ export interface GameCardData {
 export function GameCard({ game, index = 0 }: { game: GameCardData; index?: number }) {
   const { data: session } = useSession();
   const signedIn = !!session?.user;
-  const href = `/games/${encodeURIComponent(game.csaGameId)}`;
+  const href = `/games/${encodeURIComponent(game.hzuraGameId)}`;
 
   const inner = (
     <div className="relative aspect-[3/4] w-full overflow-hidden bg-muted sm:aspect-[4/5]">

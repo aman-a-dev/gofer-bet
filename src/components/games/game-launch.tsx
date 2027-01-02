@@ -12,7 +12,7 @@ import { launchGame } from "@/actions/user";
 import { toast } from "@/components/ui/toast";
 import { APP_NAME } from "@/lib/constants";
 
-export function GameLaunch({ csaGameId, gameName, demo = false }: { csaGameId: string; gameName: string; demo?: boolean }) {
+export function GameLaunch({ hzuraGameId, gameName, demo = false }: { hzuraGameId: string; gameName: string; demo?: boolean }) {
   const router = useRouter();
   const [url, setUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -23,7 +23,7 @@ export function GameLaunch({ csaGameId, gameName, demo = false }: { csaGameId: s
     setLoading(true);
     setError(null);
     const device = typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches ? "mobile" : "desktop";
-    const res = await launchGame(csaGameId, { demo, device });
+    const res = await launchGame(hzuraGameId, { demo, device });
     if (res.ok) {
       setUrl(res.data.launchUrl);
     } else {
@@ -31,7 +31,7 @@ export function GameLaunch({ csaGameId, gameName, demo = false }: { csaGameId: s
       toast.add({ title: "Could not launch game", description: res.error, type: "error" });
     }
     setLoading(false);
-  }, [csaGameId, demo]);
+  }, [hzuraGameId, demo]);
 
   useEffect(() => {
     if (started.current) return;

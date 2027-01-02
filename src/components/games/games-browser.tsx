@@ -36,7 +36,7 @@ export function GamesBrowser({
     return games.filter((g) => {
       if (provider !== "ALL" && g.providerCode !== provider) return false;
       if (category !== "ALL" && (g.category ?? "OTHER").toUpperCase() !== category) return false;
-      if (q && !`${g.name} ${g.providerCode} ${g.csaGameId}`.toLowerCase().includes(q)) return false;
+      if (q && !`${g.name} ${g.providerCode} ${g.hzuraGameId}`.toLowerCase().includes(q)) return false;
       return true;
     });
   }, [games, query, provider, category]);

@@ -25,6 +25,7 @@ switch from .agents/external-api/casinosoftwareaggregator/ to .agents/external-a
 - updated the app to match also sport books
 - important not the current application payment Deposit withdrawn auth is working well
 - add environment variables
+- give me scripts/seed-100-games.ts to seed a real 100 games from the api
 - 
 ```txt
 Hi Aman,
